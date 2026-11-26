@@ -21,6 +21,7 @@
 //   대기 화면의 '예매율 ○%'가 이 값이에요. 좌석 지도·남은 자리 수(soldNow)와 같은 계산이라 서로 꼭 맞아요.
 // - 날짜는 첫날·마지막 날을 더 많이 골라요(DATE_WEIGHT). 그 날이 다 팔리면 남은 날로 가요.
 // - 한 날짜 안에서는 명당(hall 좌석의 want)부터 아주 엄격하게 팔려요(순서 점수 want^wantPow + 작은 운 pickNoise).
+//   지옥은 사는 사람 가운데 vipShare(30%)만 VIP 를 노리고 나머지는 일반석을 노려요(가격) → VIP 는 뒤쪽·가장자리가 조금 남아요.
 //   11-27 사용자: "실제로는 좋은 좌석부터 빨리 나가잖아, 이것도 적극적으로 반영해 줘" → 앞 열·가운데 VIP 가 압도적으로 먼저,
 //   좌석 화면에 닿을 즈음 남은 칸은 대부분 want 하위 절반이에요. 누를 때도 명당일수록 잘 뺏겨요(hazard 의 자리 몫·몰림).
 // - 풀린 표: 팔린 자리 일부(releaseShare)는 그 사람이 좌석 확보 시간을 넘기거나 취소해서 1~7분 뒤 다시 풀려요.
@@ -51,6 +52,9 @@ import { createRng } from './rng.js';
  *   stallChance  대기열이 한동안 멈칫할 확률(들여보내는 차례마다)
  *   buyRate      들어간 사람이 표를 사 가는 확률(설계서 0.55)
  *   pickNoise    명당 순서에 섞는 운(클수록 좋은 자리가 늦게까지 남기도 해요)
+ *   vipShare     (지옥만) 사 가는 사람 가운데 VIP 를 노리는 비율. 나머지는 가격 때문에 일반석을 노려요. 노리던 등급이 다 팔리면 다른 등급으로 가요.
+ *                없으면(연습·실전) 등급 상관없이 가장 좋은 자리부터예요. 11-27 사용자: "0.15초 안에 들어가면 … 예매 가능하도록" → "35% 정도"
+ *                → 좌석 화면에 닿을 때 VIP 가 0.15초 안 약 34%, 0.25초 약 27%, 0.3초(보장 없음) 약 4% 남아요(VIP 안에서는 앞 열·가운데부터 나가요).
  *   wantPow      사 가는 순서 점수 = want^wantPow + 운. 클수록 앞 열·가운데 VIP 가 압도적으로 먼저 나가요
  *                (11-27 사용자: "실제로는 좋은 좌석부터 빨리 나가잖아, 이것도 적극적으로 반영해 줘")
  *   rushBase, rushGain  누를 때 뺏길 세기의 자리 몫 = rushBase + rushGain × want² (명당일수록 같은 순간 들어온 사람들이 몰려요)
@@ -65,7 +69,7 @@ import { createRng } from './rng.js';
 export const PARAMS = Object.freeze({
   practice: Object.freeze({ users: 3000, drainPerSec: 40, stallChance: 0.08, buyRate: 0.55, pickNoise: 0.06, wantPow: 1.3, rushBase: 0.35, rushGain: 1.0, rushFocus: 0.03, resellMin: 2.5, resellSpan: 8, releaseShare: 0.03, waveShare: 0.02, grabRisk: 0.15, holdSec: 480, pushBack: 0.25, shopMin: 8, shopScale: 7 }),
   real: Object.freeze({ users: 40000, drainPerSec: 100, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.035, wantPow: 1.6, rushBase: 0.25, rushGain: 1.3, rushFocus: 0.07, resellMin: 1.5, resellSpan: 10, releaseShare: 0.07, waveShare: 0.05, grabRisk: 0.6, holdSec: 480, pushBack: 0.5, shopMin: 10, shopScale: 9 }),
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.02, wantPow: 2, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0.08, waveShare: 0.06, grabRisk: 1.4, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 11 }),
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.02, wantPow: 2, vipShare: 0.3, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0.08, waveShare: 0.06, grabRisk: 1.4, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 11 }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -73,6 +77,8 @@ export const DATE_WEIGHT = Object.freeze({ '0219': 0.37, '0220': 0.26, '0221': 0
 
 const DATE_IDS = SHOW.dates.map((d) => d.id);
 const N = SEATS.length;
+/** 좌석마다 VIP 구역인가(1) 아닌가(0). */
+const IS_VIP = Uint8Array.from(SEATS, (s) => (zoneById(s.zone).grade === 'vip' ? 1 : 0));
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 /** 보장 순번 상한을 정하는 값(반응 0.35초 안 · 새로고침·뒤로 가기 없음일 때만 써요). 위 '보장' 설명을 봐요. */
@@ -198,18 +204,35 @@ function resellMs(want, r) {
 
 /** 한 판의 판매표를 만들어요. */
 function buildSales(r) {
-  // 날짜마다 팔리는 좌석 순서: 명당 점수 + 운
-  const order = {};
-  const nextK = {};
+  // 날짜마다 팔리는 좌석 순서: 명당 점수 + 운. 등급(VIP · 일반석+휠체어석)마다 따로 줄을 세워요.
+  const order = {}; // 날짜 → { key, vip: [VIP 좌석 순서], gen: [일반석·휠체어석 순서] }
+  const nextK = {}; // 날짜 → { vip, gen } 다음에 팔 차례
+  const soldN = {}; // 날짜 → 지금까지 팔린 수
   for (const d of DATE_IDS) {
     const rr = r.fork(`order:${d}`);
     const key = new Float64Array(N);
     for (let i = 0; i < N; i++) key[i] = SEATS[i].want ** (P.wantPow || 1) + rr.normal(0, P.pickNoise);
-    order[d] = Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => key[b] - key[a]);
-    nextK[d] = 0;
+    const all = Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => key[b] - key[a]);
+    order[d] = { key, vip: all.filter((i) => IS_VIP[i] === 1), gen: all.filter((i) => IS_VIP[i] !== 1) };
+    nextK[d] = { vip: 0, gen: 0 };
+    soldN[d] = 0;
     book[d] = newBook();
     fullAt[d] = Infinity;
   }
+  // 그 날짜에서 다음에 팔릴 자리. aimVip: true(VIP 를 노림)·false(가격 때문에 일반석을 노림)·null(등급 상관없이 가장 좋은 자리).
+  // 노리던 등급이 다 팔리면 다른 등급으로 가요.
+  const takeNext = (d, aimVip) => {
+    const o = order[d];
+    const k = nextK[d];
+    const hasV = k.vip < o.vip.length;
+    const hasG = k.gen < o.gen.length;
+    let vip;
+    if (!hasV) vip = false;
+    else if (!hasG) vip = true;
+    else if (aimVip === null) vip = o.key[o.vip[k.vip]] >= o.key[o.gen[k.gen]];
+    else vip = aimVip;
+    return vip ? o.vip[k.vip++] : o.gen[k.gen++];
+  };
   // 사는 사람들: 앞 순번부터. 다 팔리고도 남을 만큼(들어가는 중인 사람 몫까지) 만들어요.
   const need = N * DATE_IDS.length;
   const total = Math.round(P.users * P.buyRate);
@@ -222,24 +245,26 @@ function buildSales(r) {
   }
   times.sort();
   const rd = r.fork('dates');
+  const rg = r.fork('aim'); // 노리는 등급(날짜 고르기와 따로 뽑아서 매진 시각·예매율은 그대로예요)
   for (let j = 0; j < count; j++) {
     const sec = times[j];
     if (!Number.isFinite(sec)) break;
     let wsum = 0;
-    for (const d of DATE_IDS) if (nextK[d] < N) wsum += DATE_WEIGHT[d] ?? 1 / 3;
+    for (const d of DATE_IDS) if (soldN[d] < N) wsum += DATE_WEIGHT[d] ?? 1 / 3;
     if (wsum <= 0) break; // 3일 모두 매진
     let x = rd.next() * wsum;
     let pick = null;
     for (const d of DATE_IDS) {
-      if (nextK[d] >= N) continue;
+      if (soldN[d] >= N) continue;
       pick = d;
       x -= DATE_WEIGHT[d] ?? 1 / 3;
       if (x < 0) break;
     }
-    const i = order[pick][nextK[pick]++];
+    const i = takeNext(pick, P.vipShare == null ? null : rg.next() < P.vipShare);
+    soldN[pick]++;
     const at = openAt + sec * 1000 + rd.range(-300, 300);
     book[pick].first[i] = at;
-    if (nextK[pick] >= N) fullAt[pick] = at;
+    if (soldN[pick] >= N) fullAt[pick] = at;
   }
   // 풀린 표: 그 사람이 결제를 못 끝내서 다시 풀렸다가 몇 초 뒤 다시 팔려요(가끔 한두 자리씩)
   // 점유 해제 물결: 좌석 선택 제한 8분을 넘긴 사람들 자리가 오픈 8~9분 뒤 한꺼번에 조금 풀려요
