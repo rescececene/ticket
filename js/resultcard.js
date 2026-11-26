@@ -283,7 +283,7 @@ export function dur(ms) {
   return `${m}분 ${rest < 10 ? '0' : ''}${rest.toFixed(1)}초`;
 }
 
-/** 실제 작업 시간(ms) = 전체 − 렉으로 잃은 시간. 순위 서버와 같은 식이에요:
+/** 실제 예매 시간(ms) = 전체 − 렉으로 잃은 시간. 순위 서버와 같은 식이에요:
  *  뺄 수 있는 렉은 전체의 80% · (전체 − 10초)까지만(0 아래면 0). 대기열에서 기다린 시간은 렉이 아니라 그대로 들어가요. */
 export function workMs(totalMs, lagMs) {
   const t = Math.max(0, Math.round(Number(totalMs) || 0));
@@ -291,7 +291,7 @@ export function workMs(totalMs, lagMs) {
   return t - Math.max(0, Math.min(lag, Math.floor((t * 4) / 5), t - 10000));
 }
 
-/** 결과 화면·결과 이미지에 보일 시간 { work: 실제 작업 시간, total: 전체 시간 }.
+/** 결과 화면·결과 이미지에 보일 시간 { work: 실제 예매 시간, total: 전체 시간 }.
  *  순위 서버가 이 판을 저장하고 돌려준 값(sum.serverTime)이 있으면 그걸, 없으면 이 기기에서 잰 전체 − 렉(같은 식). */
 export function timeOf(sum) {
   const st = sum && sum.serverTime;
@@ -355,7 +355,7 @@ export function summarize(s, { labels = {}, store = null } = {}) {
     why: o.ok ? '' : why.text,
     open: openFacts(s),
     board: null, // 순위 서버 답(finishRun) — 결과 화면이 받으면 채워요
-    serverTime: null, // 순위 서버가 잰 { work: 실제 작업 시간, total: 전체 } — 받으면 결과 화면이 채워요(timeOf)
+    serverTime: null, // 순위 서버가 잰 { work: 실제 예매 시간, total: 전체 } — 받으면 결과 화면이 채워요(timeOf)
     totalMs: Number(o.totalMs) || 0,
     diff: s.diff,
     date: dateText(s.date),
@@ -587,11 +587,11 @@ export function drawCard(sum, { diffLabel = '' } = {}) {
     }
     y += 2 + 40;
     if (draw) {
-      // 실제 작업 시간(전체 − 렉)을 크게, 그 오른쪽에 전체 시간을 작은 회색으로 — 순위도 실제 작업 시간으로 정해요
+      // 실제 예매 시간(전체 − 렉)을 크게, 그 오른쪽에 전체 시간을 작은 회색으로 — 순위도 실제 예매 시간으로 정해요
       const tm = timeOf(sum);
       g.font = font(36, 700);
       g.fillStyle = C.ink2;
-      const label = '실제 작업 시간';
+      const label = '실제 예매 시간';
       g.fillText(label, PAD, y + 36);
       const labelW = g.measureText(label).width;
       g.textAlign = 'right';

@@ -48,7 +48,7 @@ export default {
     const sum = summarize(s, { labels: ctx.chaos.labels, store: ctx.store });
     const diffLabel = (diffs[s.diff] && diffs[s.diff].label) || '';
 
-    // ── 걸린 시간: 실제 작업 시간(전체 − 렉)을 크게, 전체 시간은 오른쪽에 작게. 순위 서버 답이 오면 그 숫자로 바꿔요 ──
+    // ── 걸린 시간: 실제 예매 시간(전체 − 렉)을 크게, 전체 시간은 오른쪽에 작게. 순위 서버 답이 오면 그 숫자로 바꿔요 ──
     const t0 = timeOf(sum);
     const workEl = h('b', { 'data-test': 'work' }, dur(t0.work));
     const totalEl = h('span', { 'data-test': 'total' }, dur(t0.total));
@@ -72,7 +72,7 @@ export default {
       h(
         'div',
         { class: 'rs-total' },
-        h('span', { class: 'rs-total-name' }, '실제 작업 시간'),
+        h('span', { class: 'rs-total-name' }, '실제 예매 시간'),
         h('span', { class: 'rs-total-val' }, workEl, h('span', { class: 'rs-total-all' }, '전체 ', totalEl)),
       ),
     );
@@ -264,7 +264,7 @@ export default {
       blob = null;
       renderSoon();
     };
-    // 서버가 이 판을 저장하고 잰 시간(전체 · 실제 작업 시간)이 오면 위 숫자와 결과 이미지를 그 값으로 — 순위 칸과 같은 숫자예요
+    // 서버가 이 판을 저장하고 잰 시간(전체 · 실제 예매 시간)이 오면 위 숫자와 결과 이미지를 그 값으로 — 순위 칸과 같은 숫자예요
     const takeTime = (data) => {
       if (!ctx.alive() || !data || data.saved !== true || (data.from && data.from !== 'finish' && data.from !== 'nick')) return;
       const work = Number(data.work_ms);

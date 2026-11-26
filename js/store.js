@@ -9,7 +9,7 @@
 //     lags: { 렉 종류: { ms, n } } (어디서 몇 초 잃었는지 — chaos.labels 로 이름),
 //     captchaWrong, seatTries, seatMissed, count: 1 | 2,
 //     date: '0219', zone: 'F1', seats: ['F1-2-5', 'F1-2-6'], seatLabels: ['F1구역 2열 5번', …], adjacent: 2장이 붙은 자리(연석)인가 }
-// 최고 기록 = 성공한 판 가운데 실제 작업 시간(전체 − 렉)이 가장 짧은 판(난이도별 하나). 순위 서버와 같은 기준이에요.
+// 최고 기록 = 성공한 판 가운데 실제 예매 시간(전체 − 렉)이 가장 짧은 판(난이도별 하나). 순위 서버와 같은 기준이에요.
 
 const PREFIX = 'tp-ticket:';
 const memory = new Map();
@@ -47,7 +47,7 @@ function removeRaw(key) {
 const ms = (v) => (Number.isFinite(v) ? Math.round(v) : 0);
 
 /** a 가 b 보다 좋은 기록인가. */
-/** 실제 작업 시간(ms) = 전체 − 렉으로 잃은 시간. 순위 서버·resultcard.js workMs 와 같은 식(렉은 전체의 80% · 전체 − 10초까지만). */
+/** 실제 예매 시간(ms) = 전체 − 렉으로 잃은 시간. 순위 서버·resultcard.js workMs 와 같은 식(렉은 전체의 80% · 전체 − 10초까지만). */
 export function runWork(r) {
   const t = Math.max(0, Math.round(Number(r && r.totalMs) || 0));
   const lag = Math.max(0, Math.round(Number(r && r.lagMs) || 0));

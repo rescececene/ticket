@@ -334,14 +334,19 @@
 
 .screen-result .rs-total {
   display: flex;
+  flex-wrap: wrap; /* 시간이 길면(분 단위) 숫자가 다음 줄로 — 이름이 두 줄로 꺾이지 않게 */
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
   margin-top: 20px;
   padding: 14px 16px;
   border-radius: 12px;
   background: var(--paper-2);
   text-align: left;
+}
+
+.screen-result .rs-total .rs-total-name {
+  white-space: nowrap;
 }
 
 .screen-result .rs-total span {
@@ -357,7 +362,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 실제 작업 시간(크게) 오른쪽에 '전체 ○초'(작은 회색) */
+/* 실제 예매 시간(크게) 오른쪽에 '전체 ○초'(작은 회색) */
 .screen-result .rs-total .rs-total-val {
   display: inline-flex;
   align-items: baseline;

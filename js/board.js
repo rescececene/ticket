@@ -26,13 +26,13 @@
 //                    'notsaved'(sendNick: 서버 기록이 없거나 받지 않아 이름은 이 기기에만 — serverWhy 에 서버가 준 이유)
 //     ok,            이번 판 성공인가(보낸 값) | null
 //     total_ms,      서버가 잰 이번 판 전체 시간(ms) | null — 오픈부터 끝까지
-//     work_ms,       실제 작업 시간(ms) | null = 전체 − 렉(서버가 80% · 전체 − 10초까지만 빼요). 순위는 이걸로 정해요
+//     work_ms,       실제 예매 시간(ms) | null = 전체 − 렉(서버가 80% · 전체 − 10초까지만 빼요). 순위는 이걸로 정해요
 //     nick, nickChanged,   서버에 저장된 이름 · 서버가 이름을 고쳤나(비속어면 '익명' + 4자리)
 //     today: { rank, of, tries, okCount, okRuns },   rank: 오늘 이번 기록 등수(기록 안 됐거나 실패면 null)
 //                                            of = okCount: 오늘 성공한 사람 수 · tries: 오늘 도전 수 · okRuns: 오늘 성공한 판 수(옛 서버면 null)
 //     all: { tries, okRuns, okCount, of },    전체 도전 수 · 성공한 판 수 · 성공한 사람 수(옛 서버면 null) — 예매 성공률 = okRuns / tries
 //     best: { total_ms, work_ms, rank_all, of } | null,  이 기기의 전체 최고 기록 · 전체 등수 · 전체 사람 수
-//     top: { today: [줄], all: [줄] } }                 사람(기기)마다 최고 기록 하나씩(실제 작업 시간 순서), 최대 30줄
+//     top: { today: [줄], all: [줄] } }                 사람(기기)마다 최고 기록 하나씩(실제 예매 시간 순서), 최대 30줄
 //   줄 = { rank, nick, total_ms, work_ms, lag_ms(뺀 렉), react_ms, queue_rank, seat: { date, grade, zone, row, num, label } | null, me }
 //        queue_rank 는 화면에 보인 '○번째'(1부터), seat.label 예) 'VIP F1구역 3열 12번', me 는 내 줄
 //
@@ -321,7 +321,7 @@ function rowOut(v) {
   if (total == null) return null;
   const t = Math.max(0, Math.round(total));
   const w = num(r.work_ms);
-  // 실제 작업 시간(전체 − 서버가 뺀 렉). 옛 서버 답엔 없어서 그땐 전체 그대로예요
+  // 실제 예매 시간(전체 − 서버가 뺀 렉). 옛 서버 답엔 없어서 그땐 전체 그대로예요
   const work = w == null ? t : Math.min(t, Math.max(0, Math.round(w)));
   return {
     rank: pos(r.rank),
@@ -339,7 +339,7 @@ function rowOut(v) {
 function rowsOut(list) {
   if (!Array.isArray(list)) return [];
   const out = list.slice(0, 50).map(rowOut).filter(Boolean);
-  // 등수가 없으면 순서대로 매겨요(서버는 실제 작업 시간 순서 · 같으면 먼저 낸 기록이 앞이라 늘 등수를 줘요)
+  // 등수가 없으면 순서대로 매겨요(서버는 실제 예매 시간 순서 · 같으면 먼저 낸 기록이 앞이라 늘 등수를 줘요)
   out.forEach((r, i) => {
     if (r.rank == null) r.rank = i + 1;
   });

@@ -118,7 +118,7 @@ function nickText(v) {
 }
 
 /* ───────── 서버 답 → 그리기 좋은 모양 ─────────
- * 순위는 실제 작업 시간(work_ms = 전체 − 렉) 순서예요. 줄의 ms 는 실제 작업 시간(크게), total 은 전체 시간(오른쪽에 작게).
+ * 순위는 실제 예매 시간(work_ms = 전체 − 렉) 순서예요. 줄의 ms 는 실제 예매 시간(크게), total 은 전체 시간(오른쪽에 작게).
  * 옛 서버 답처럼 work_ms 가 없으면 실제 = 전체로 봐요. */
 function rowsOf(list) {
   if (!Array.isArray(list)) return [];
@@ -185,7 +185,7 @@ function normalize(d) {
   };
 }
 
-/** 실제 작업 시간(크게) + 전체 시간(오른쪽에 작은 회색). 둘이 같아도(렉 0) 전체를 같이 보여 줘요. */
+/** 실제 예매 시간(크게) + 전체 시간(오른쪽에 작은 회색). 둘이 같아도(렉 0) 전체를 같이 보여 줘요. */
 function timeEl(cls, ms, total) {
   return h('span', { class: cls }, h('b', { class: 'bd-work' }, dur(ms)), total != null ? h('span', { class: 'bd-total' }, `전체 ${dur(total)}`) : null);
 }
@@ -246,7 +246,7 @@ export function mountBoard(el, data, opts = {}) {
     draw();
   }
 
-  /* 맨 위 한 줄 — 내 등수 · 실제 작업 시간(크게) · 전체 시간(작은 회색) */
+  /* 맨 위 한 줄 — 내 등수 · 실제 예매 시간(크게) · 전체 시간(작은 회색) */
   function headline(d) {
     const t = d.today;
     const okN = t.okCount ?? t.of ?? 0;

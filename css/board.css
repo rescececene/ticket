@@ -48,7 +48,7 @@
   white-space: nowrap;
 }
 
-/* 맨 위 한 줄의 '전체 ○초' — 실제 작업 시간 오른쪽에 작은 회색 */
+/* 맨 위 한 줄의 '전체 ○초' — 실제 예매 시간 오른쪽에 작은 회색 */
 .bd-head-part.is-sub,
 .bd-head-dot.is-sub {
   color: var(--bd-ink-3);
@@ -197,7 +197,7 @@
   line-height: 20px;
 }
 
-/* 걸린 시간 = 실제 작업 시간(굵게) + 오른쪽에 '전체 ○초'(작은 회색) */
+/* 걸린 시간 = 실제 예매 시간(굵게) + 오른쪽에 '전체 ○초'(작은 회색) */
 .bd-time {
   grid-area: 1 / 3;
   display: flex;
