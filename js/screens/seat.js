@@ -185,9 +185,9 @@ export default {
         paintedCount = total;
         paint();
       } else {
-        // 무작위 조각 8~24번에 나눠 칠해요(다 칠해지기까지 대략 2.4초, 조각마다 들쭉날쭉)
+        // 무작위 조각 8~24번에 나눠 칠해요(다 칠해지기까지 대략 1.2초, 조각마다 들쭉날쭉 — 11-27 사용자: "다 채워지기까지 1.2초 정도")
         const steps = Math.max(8, Math.min(24, Math.round(total / 25)));
-        const span = 2400; // 흉내 ms
+        const span = 1200; // 흉내 ms
         let acc = 0;
         for (let k = 1; k <= steps; k++) {
           acc += (span / steps) * (0.6 + ctx.rng.next() * 0.8);
