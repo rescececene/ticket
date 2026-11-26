@@ -17,6 +17,12 @@
 //                                   → Promise<'copied' | 'downloaded' | 'shared' | 'cancelled' | 'failed'>
 //   board.canCopyImage()            false 면 단추 글을 '이미지 저장' 으로 바꿔요(누르면 copyResultImage 가 저장해 줘요)
 //   board.ensureDevice() · getNick() · setNick(이름) · cleanNick(글)
+//   board.myBadge()                 이 기기의 표시 'admin' | null (localStorage 'tp-badge')
+//
+// 주인 폰 표시(노란 'admin'): 이 파일을 처음 불러올 때 주소에 ?badge=<열쇠> 가 있으면
+//   ① history.replaceState 로 주소에서 badge 값을 바로 지우고(열쇠가 주소창·방문 기록에 안 남게)
+//   ② POST /run/badge {device, key} 를 보내요 → 성공({ok:true})이면 localStorage 'tp-badge' = 'admin'. 실패는 조용히 넘어가요.
+//   서버가 줄마다 badge('admin' | null)를 붙여 주고, 화면(board-view.js)이 이름 오른쪽에 노란 표시를 그려요.
 //
 // 순위 data 모양 — finishRun · sendNick · refreshBoard · fetchBoard 가 모두 이 모양으로 돌려줘요(서버가 안 되면 null)
 //   { from: 'finish' | 'nick' | 'board',
@@ -32,8 +38,10 @@
 //                                            of = okCount: 오늘 성공한 사람 수 · tries: 오늘 도전 수 · okRuns: 오늘 성공한 판 수(옛 서버면 null)
 //     all: { tries, okRuns, okCount, of },    전체 도전 수 · 성공한 판 수 · 성공한 사람 수(옛 서버면 null) — 예매 성공률 = okRuns / tries
 //     best: { total_ms, work_ms, rank_all, of } | null,  이 기기의 전체 최고 기록 · 전체 등수 · 전체 사람 수
-//     top: { today: [줄], all: [줄] } }                 사람(기기)마다 최고 기록 하나씩(실제 예매 시간 순서), 최대 30줄
-//   줄 = { rank, nick, total_ms, work_ms, lag_ms(뺀 렉), react_ms, queue_rank, seat: { date, grade, zone, row, num, label } | null, me }
+//     top: { today: [줄], all: [줄] },                 사람(기기)마다 최고 기록 하나씩(실제 예매 시간 순서), 최대 30줄
+//     badge }        이 기기의 표시 'admin' | null — 서버 답(맨 위 badge · me.badge) 또는 이 기기에 저장된 'tp-badge'
+//   줄 = { rank, nick, total_ms, work_ms, lag_ms(뺀 렉), react_ms, queue_rank, seat: { date, grade, zone, row, num, label } | null, me, badge }
+//        badge = 'admin'(주인 폰) | null
 //        queue_rank 는 화면에 보인 '○번째'(1부터), seat.label 예) 'VIP F1구역 3열 12번', me 는 내 줄
 //
 // 지키는 것
@@ -177,7 +185,7 @@ function recall(key) {
   return v != null ? v : read('session', key);
 }
 
-const KEY = Object.freeze({ device: 'tp-device', nick: 'tp-nick', sid: 'tp-sid', done: 'tp-sid-done' });
+const KEY = Object.freeze({ device: 'tp-device', nick: 'tp-nick', sid: 'tp-sid', done: 'tp-sid-done', badge: 'tp-badge' });
 
 // ── 기기 표시 ───────────────────────────────────────────────
 const DEVICE_RE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -303,6 +311,8 @@ const pos = (v) => {
   return n != null && n >= 1 ? Math.round(n) : null;
 };
 const text = (v, max) => (typeof v === 'string' ? Array.from(v).slice(0, max).join('').trim() : '');
+/** 표시: 'admin' 만, 나머지는 null */
+const badgeOf = (v) => (v === 'admin' ? 'admin' : null);
 
 function seatOut(v) {
   const s = obj(v);
@@ -333,6 +343,7 @@ function rowOut(v) {
     queue_rank: num(r.queue_rank),
     seat: seatOut(r.seat),
     me: r.me === true,
+    badge: badgeOf(r.badge),
   };
 }
 
@@ -375,6 +386,7 @@ function fromRun(d, from, ok) {
     all: tallyOut(obj(d.all)),
     best: bestOut(b, b.rank_all),
     top: { today: rowsOut(top.today), all: rowsOut(top.all) },
+    badge: mineBadge(d.badge),
   };
 }
 
@@ -396,8 +408,78 @@ function fromBoard(d, { why = null, ok = null } = {}) {
     all: tallyOut(a),
     best: bestOut({ ...meAll, of: a.of }, meAll.rank),
     top: { today: rowsOut(t.top), all: rowsOut(a.top) },
+    badge: mineBadge(badgeOf(obj(t.me).badge) || meAll.badge),
   };
 }
+
+// ── 주인 폰 표시(노란 'admin') ─────────────────────────────
+const BADGE_KEY_MAX = 200;
+const BADGE_TIMEOUT = 8000;
+
+/** 이 기기의 표시 'admin' | null — 붙이기에 성공한 적이 있으면(localStorage 'tp-badge') 'admin'. */
+export function myBadge() {
+  try {
+    return badgeOf(recall(KEY.badge));
+  } catch {
+    return null;
+  }
+}
+
+/** 서버 답의 이 기기 표시(맨 위 badge · me.badge). 서버가 'admin' 이라고 하면 이 기기에도 적어 둬요. 없으면 저장된 값. */
+function mineBadge(v) {
+  if (badgeOf(v)) {
+    if (myBadge() !== 'admin') keep(KEY.badge, 'admin');
+    return 'admin';
+  }
+  return myBadge();
+}
+
+/** 주소의 ?badge=<열쇠> 를 꺼내고 주소에서 바로 지워요(다른 주소 값 · # 은 그대로). 없으면 null. */
+function takeBadgeKey() {
+  try {
+    if (typeof location === 'undefined' || typeof URLSearchParams !== 'function') return null;
+    const q = new URLSearchParams(location.search || '');
+    if (!q.has('badge')) return null;
+    const key = q.get('badge') || '';
+    q.delete('badge');
+    const qs = q.toString();
+    try {
+      if (typeof history !== 'undefined' && typeof history.replaceState === 'function') {
+        history.replaceState(history.state, '', `${location.pathname}${qs ? `?${qs}` : ''}${location.hash || ''}`);
+      }
+    } catch {
+      /* 못 지우면 그대로 둬요 */
+    }
+    const k = key.trim();
+    return k && k.length <= BADGE_KEY_MAX ? k : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 페이지를 열 때 한 번: ?badge=<열쇠> 가 있으면 서버에 보내요(POST /run/badge). 성공하면 'tp-badge' = 'admin'. 실패는 조용히. */
+function claimBadge() {
+  const key = takeBadgeKey();
+  if (!key || !API) return Promise.resolve(null);
+  let dev;
+  try {
+    dev = ensureDevice();
+  } catch {
+    return Promise.resolve(null);
+  }
+  return call('/run/badge', { device: dev, key }, BADGE_TIMEOUT)
+    .then((r) => {
+      if (r.status === 200 && r.data && r.data.ok === true) {
+        keep(KEY.badge, 'admin');
+        return 'admin';
+      }
+      return null;
+    })
+    .catch(() => null);
+}
+
+/** 붙이기 요청(페이지를 열 때 한 번). 시험이 기다릴 수 있게 내놓아요 → Promise<'admin' | null> */
+export const badgeClaim = claimBadge();
 
 const looksLikeRun = (d) => !!d && (d.saved === true || d.saved === false);
 const looksLikeBoard = (d) => !!d && d.today && typeof d.today === 'object';

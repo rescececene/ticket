@@ -26,7 +26,9 @@
 //     mountBoard(slot, data, { ok, mySeat: seat, onNick: board.sendNick, onRetry: board.refreshBoard });
 // 시험 계약(data-test): board · board-head · board-note · board-tab(data-tab="today|all") · board-row(data-me="1|0", data-rank) ·
 //   board-pin · board-rename · board-nick-input · board-nick-save · board-nick-cancel · board-nick-hint · board-more ·
-//   board-empty · board-msg · board-loading · board-error · board-retry
+//   board-empty · board-msg · board-loading · board-error · board-retry · board-badge(이름 오른쪽 노란 'admin')
+// 주인 폰 표시: 줄의 badge === 'admin' 이면 이름 바로 오른쪽에 작은 노란 'admin'. 내 줄(me)은 data 맨 위 badge(또는 me.badge)나
+//   이 기기에 저장된 localStorage 'tp-badge'(board.js 가 붙이기에 성공하면 적어요)가 'admin' 이어도 붙여요.
 
 const ROWS_SHOWN = 10;
 const ROWS_MAX = 100;
@@ -117,6 +119,18 @@ function nickText(v) {
   return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 20) : '';
 }
 
+/** 표시: 'admin' 만, 나머지는 null */
+const badgeOf = (v) => (v === 'admin' ? 'admin' : null);
+
+/** 이 기기가 주인 폰인가(board.js 가 붙이기에 성공하면 localStorage 'tp-badge' = 'admin'). 못 읽으면 false. */
+function localAdmin() {
+  try {
+    return window.localStorage.getItem('tp-badge') === 'admin';
+  } catch {
+    return false;
+  }
+}
+
 /* ───────── 서버 답 → 그리기 좋은 모양 ─────────
  * 순위는 실제 예매 시간(work_ms = 전체 − 렉) 순서예요. 줄의 ms 는 실제 예매 시간(크게), total 은 전체 시간(오른쪽에 작게).
  * 옛 서버 답처럼 work_ms 가 없으면 실제 = 전체로 봐요. */
@@ -129,7 +143,7 @@ function rowsOf(list) {
       const total = num(r.total_ms ?? r.totalMs);
       const ms = num(r.work_ms ?? r.workMs) ?? total;
       const rank = num(r.rank) ?? i + 1;
-      return { rank, nick: nickText(r.nick), ms, total, seat: seatText(r.seat), me: r.me === true };
+      return { rank, nick: nickText(r.nick), ms, total, seat: seatText(r.seat), me: r.me === true, badge: badgeOf(r.badge) };
     });
 }
 
@@ -138,7 +152,7 @@ function meOf(m) {
   const rank = num(m.rank ?? m.rank_all);
   const total = num(m.total_ms ?? m.totalMs);
   const ms = num(m.work_ms ?? m.workMs) ?? total;
-  return rank != null && ms != null ? { rank, ms, total } : null;
+  return rank != null && ms != null ? { rank, ms, total, badge: badgeOf(m.badge) } : null;
 }
 
 /** 예매 성공률 숫자 { tries, okRuns } — 둘 다 있어야 해요(옛 서버 답엔 okRuns 가 없어서 그땐 null → 줄을 안 그려요) */
@@ -160,7 +174,10 @@ function normalize(d) {
   if (!listToday && !listAll) return null;
   const best = d.best && typeof d.best === 'object' ? d.best : null;
   const okCount = num(t.okCount) ?? num(t.of);
+  // 이 기기의 표시: finish · nick 답 맨 위 badge, GET /board 답이면 me.badge
+  const myBadge = badgeOf(d.badge) || badgeOf(t.me && t.me.badge) || badgeOf(a.me && a.me.badge);
   return {
+    badge: myBadge,
     saved: typeof d.saved === 'boolean' ? d.saved : null,
     why: typeof d.why === 'string' ? d.why : '',
     ok: typeof d.ok === 'boolean' ? d.ok : null,
@@ -223,6 +240,8 @@ export function mountBoard(el, data, opts = {}) {
   // [이름 바꾸기]는 '오늘' 탭에만 둬요. 서버는 그 판 + 같은 기기의 오늘 기록 이름만 바꿔서,
   // '전체' 탭의 다른 날 최고 기록 줄은 바꿔도 옛 이름 그대로라 헷갈려요.
   const renameHere = () => st.tab === 'today' && canRename();
+  // 내가 주인 폰인가: 서버 답(맨 위 badge · me.badge) 또는 이 기기에 저장된 'tp-badge'
+  const meAdmin = () => (!!st.d && st.d.badge === 'admin') || localAdmin();
 
   function set(next, minWait = 0) {
     const my = ++token;
@@ -310,7 +329,9 @@ export function mountBoard(el, data, opts = {}) {
       li.append(editor());
       return li;
     }
-    li.append(h('span', { class: 'bd-name' }, h('span', { class: 'bd-nick' }, r.nick || '익명')));
+    // 주인 폰 표시: 이름 바로 오른쪽 노란 'admin'(이름이 길면 이름만 … 으로 줄고 표시는 그대로 보여요)
+    const badge = r.badge === 'admin' || (r.me && meAdmin()) ? h('span', { class: 'bd-badge', 'data-test': 'board-badge' }, 'admin') : null;
+    li.append(h('span', { class: 'bd-name' }, h('span', { class: 'bd-nick' }, r.nick || '익명'), badge));
     // '나' 표시는 등수 아래에 둬요(이름 칸을 좁히지 않게)
     if (r.me && !r.bare) li.append(h('span', { class: 'bd-me' }, '나'));
     if (r.ms != null) li.append(timeEl('bd-time', r.ms, r.total));

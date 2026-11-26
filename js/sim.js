@@ -5,9 +5,9 @@
 // - 사람들은 [예매하기]를 누른 순서대로 줄을 서요(pressedShare: 0.1초 안 몇천 명, 1초면 몇만 명).
 // - 대기열은 1초에 drainPerSec 명꼴로, 멈칫했다가 한꺼번에(계단처럼) 들여보내요.
 // - 들어간 사람마다 buyRate(0.55) 확률로 표를 한 장 사요. 보안문자·이선좌·확보 시간 실패로 못 사는 사람도 있어서예요.
-//   들어가서 사기까지는 6초~1분 남짓 걸려요(shopSec).
+//   들어가서 사기까지는 12초~2분 남짓 걸려요(shopSec, 지옥 평균 48초 — 11-27 매진을 1분 45초쯤으로 늦췄어요).
 //   → 내가 들어갈 때 팔린 표 ≈ (내 앞 사람 수) × 0.55. 다른 사람들도 같은 렉을 겪어서, 들어간 뒤 자리를 고르기까지
-//     20초~1분 남짓 걸려요(shopSec). 그래서 2초 넘게 늦으면 좌석 화면에 닿을 즈음 거의 매진이에요.
+//     20초~2분 남짓 걸려요(shopSec). 그래서 2초 넘게 늦으면 좌석 화면에 닿을 즈음 거의 매진이에요.
 //   → 매진 시각은 따로 정하지 않아요. 대기열이 빠지는 속도에서 저절로 나와요.
 // - 보장(11-26 21:15 사용자: "0.3~0.4초 안에 클릭해야 예매 가능하게"): 반응이 0.35초 안이고 새로고침·뒤로 가기를 안 했으면
 //   joinQueue(…, { guard: true }) — 순번을 guardCap 안으로 묶어요. guardCap = 아래 둘을 다 지키는 가장 뒤 순번이에요.
@@ -54,7 +54,8 @@ import { createRng } from './rng.js';
  *   pickNoise    명당 순서에 섞는 운(클수록 좋은 자리가 늦게까지 남기도 해요)
  *   vipShare     (지옥만) 사 가는 사람 가운데 VIP 를 노리는 비율. 나머지는 가격 때문에 일반석을 노려요. 노리던 등급이 다 팔리면 다른 등급으로 가요.
  *                없으면(연습·실전) 등급 상관없이 가장 좋은 자리부터예요. 11-27 사용자: "0.15초 안에 들어가면 … 예매 가능하도록" → "35% 정도"
- *                → 좌석 화면에 닿을 때 VIP 가 0.15초 안 약 34%, 0.25초 약 27%, 0.3초(보장 없음) 약 4% 남아요(VIP 안에서는 앞 열·가운데부터 나가요).
+ *                → 좌석 화면에 닿을 때 VIP 가 0.15초 안 약 35%, 0.25초 약 26%, 0.3초(보장 없음) 약 1% 남아요(VIP 안에서는 앞 열·가운데부터 나가요).
+ *                11-27 매진을 1분 45초로 늦추면서(shopScale 11 → 18) 좌석 화면에 닿을 때 덜 팔려 있어서 0.3 → 0.45 로 올렸어요.
  *   wantPow      사 가는 순서 점수 = want^wantPow + 운. 클수록 앞 열·가운데 VIP 가 압도적으로 먼저 나가요
  *                (11-27 사용자: "실제로는 좋은 좌석부터 빨리 나가잖아, 이것도 적극적으로 반영해 줘")
  *   rushBase, rushGain  누를 때 뺏길 세기의 자리 몫 = rushBase + rushGain × want² (명당일수록 같은 순간 들어온 사람들이 몰려요)
@@ -62,14 +63,16 @@ import { createRng } from './rng.js';
  *   resellMin, resellSpan  풀린 표가 다시 팔리기까지(초) ≈ (resellMin + resellSpan × (1 − want)²) × 0.7~1.4 — 명당은 몇 초 안, 나쁜 자리는 더 오래 남아요
  *   releaseShare 팔린 자리 가운데 나중에 다시 풀리는 비율(풀린 표)
  *   waveShare    오픈 8~9분 뒤 한꺼번에 풀리는 비율(점유 해제 물결 — 좌석 선택 8분을 넘긴 사람들)
- *   shopMin, shopScale  들어간 사람이 자리를 고르기까지 걸리는 시간(초) = shopMin + 감마(2, shopScale)
- *   grabRisk     같은 좌석을 노리는 사람이 많은 정도(클수록 늦은 반응이 잘 뺏겨요)
+ *   shopMin, shopScale  들어간 사람이 자리를 고르기까지 걸리는 시간(초) = shopMin + 감마(2, shopScale), 150초에서 끊어요.
+ *                지옥 shopScale 11 → 18(11-27 사용자: "매진이 너무 빨리 되는 것 같기도 한데" → "1분 45초로") → 3일 모두 매진 중앙 약 104초
+ *   grabRisk     같은 좌석을 노리는 사람이 많은 정도(클수록 늦은 반응이 잘 뺏겨요). 지옥 1.4 → 4.5(11-27: 판매가 느려진 만큼 — 고르는 데 오래 걸리는 사람이 많아 같은 지도를 보는 사람도 많아요)
+ *   guardCalm    보장으로 방금 풀린 자리의 뺏길 세기 배수(없으면 0.12). 지옥은 grabRisk 를 올린 만큼 낮춰서(0.12 × 1.4 / 4.5) 보장 자리는 전처럼 잡혀요
  *   holdSec      (예전) 좌석을 잡은 뒤 결제까지 주는 시간 — 지금은 app.js 가 '좌석 선택 제한 8분'(setDeadline)을 줘요
  *   pushBack     대기열 화면을 벗어났을 때 뒤로 밀리는 정도(1 = 맨 뒤) */
 export const PARAMS = Object.freeze({
   practice: Object.freeze({ users: 3000, drainPerSec: 40, stallChance: 0.08, buyRate: 0.55, pickNoise: 0.06, wantPow: 1.3, rushBase: 0.35, rushGain: 1.0, rushFocus: 0.03, resellMin: 2.5, resellSpan: 8, releaseShare: 0.03, waveShare: 0.02, grabRisk: 0.15, holdSec: 480, pushBack: 0.25, shopMin: 8, shopScale: 7 }),
   real: Object.freeze({ users: 40000, drainPerSec: 100, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.035, wantPow: 1.6, rushBase: 0.25, rushGain: 1.3, rushFocus: 0.07, resellMin: 1.5, resellSpan: 10, releaseShare: 0.07, waveShare: 0.05, grabRisk: 0.6, holdSec: 480, pushBack: 0.5, shopMin: 10, shopScale: 9 }),
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.02, wantPow: 2, vipShare: 0.3, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0.08, waveShare: 0.06, grabRisk: 1.4, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 11 }),
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.02, wantPow: 2, vipShare: 0.45, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0.08, waveShare: 0.06, grabRisk: 4.5, guardCalm: 0.037, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 18 }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -183,7 +186,7 @@ function entrySec(rank) {
 }
 
 /** 들어가서 자리를 고르기까지 걸리는 시간(초). 다른 사람들도 날짜·보안문자·구역 화면에서 같은 렉을 겪어요.
- *  지옥: 12초 + 감마(2, 11) → 평균 34초쯤, 길면 1분 반. */
+ *  지옥: 12초 + 감마(2, 18) → 평균 48초쯤, 길면 2분 넘게(150초에서 끊어요). */
 function shopSec(r) {
   const g = -P.shopScale * (Math.log(1 - r.next()) + Math.log(1 - r.next()));
   return Math.min(150, P.shopMin + g);
@@ -401,7 +404,7 @@ function hazard(dateId, i, t) {
   const focus = calm ? 0 : P.rushFocus || 0;
   const mine = pull(w);
   const share = (1 - focus) * (mine / left) + (focusSum > 0 ? focus * (mine ** 6 / focusSum) : 0);
-  return P.grabRisk * crowd * rate * share * (calm ? 0.12 : 1);
+  return P.grabRisk * crowd * rate * share * (calm ? (P.guardCalm ?? 0.12) : 1);
 }
 
 /** 아직 빈 자리를 누르고 lag 동안 기다리는 사이 다른 사람이 채 갈 확률(0~1). 상태는 안 바꿔요. */

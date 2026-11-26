@@ -186,6 +186,22 @@
   white-space: nowrap;
 }
 
+/* 주인 폰 표시 — 이름 바로 오른쪽 작은 노란 'admin'. 이름이 길면 이름만 … 으로 줄어요(표시는 안 줄어요) */
+.bd-badge {
+  flex: none;
+  align-self: center;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #ffd43b;
+  color: #111111;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 16px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
 /* '나' — 내 줄 등수 아래 */
 .bd-me {
   grid-area: 2 / 1;
