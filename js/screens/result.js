@@ -12,7 +12,7 @@
 //   공유 단추는 하나 — board.copyResultImage(복사가 안 되는 브라우저면 그 함수가 저장해 줘요). board.js 가 없으면 예전처럼 저장.
 //   순위(오늘 등수)를 받으면 결과 이미지를 다시 그려 '오늘 ○명 중 ○등' 한 줄을 넣어요.
 
-import { summarize, drawCard, canvasBlob, saveCard, cardName, dur, lagValue, LOAD, runSeatScore, phaseInfo, legendRows, boardLine, timeOf } from '../resultcard.js';
+import { summarize, drawCard, canvasBlob, saveCard, cardName, dur, lagValue, LOAD, runSeatScore, phaseInfo, legendRows, boardLine, timeOf, workMs } from '../resultcard.js';
 
 // ── 순위 파일(한 번만 불러요) ──
 let boardLoad = null;
@@ -174,11 +174,11 @@ export default {
         'dl',
         { class: 'rs-kv' },
         h('dt', `${diffLabel} 가장 빠른 성공`),
-        h('dd', { 'data-test': 'best' }, best ? dur(best.totalMs) : '아직 없어요'),
+        h('dd', { 'data-test': 'best' }, best ? `${dur(workMs(best.totalMs, best.lagMs))} (전체 ${dur(best.totalMs)})` : '아직 없어요'),
         bestSeat && bestSeat.seatLabels && bestSeat.seatLabels[0] ? [h('dt', '가장 좋은 자리'), h('dd', bestSeat.seatLabels[0])] : null,
         sum.tally && sum.tally.runs > 0 ? [h('dt', '지금까지'), h('dd', `${sum.tally.runs}번 중 ${sum.tally.wins}번 성공`)] : null,
       ),
-      !sum.isBest && best && sum.ok && sum.totalMs > best.totalMs ? h('p', { class: 'rs-muted' }, `최고 기록보다 ${dur(sum.totalMs - best.totalMs)} 늦었어요.`) : null,
+      !sum.isBest && best && sum.ok && timeOf(sum).work > workMs(best.totalMs, best.lagMs) ? h('p', { class: 'rs-muted' }, `최고 기록보다 ${dur(timeOf(sum).work - workMs(best.totalMs, best.lagMs))} 늦었어요.`) : null,
     );
 
     // ── 단추: 다시 하기 · 결과 이미지 복사(복사가 안 되는 브라우저 · 순위 파일이 없을 때는 '저장') ──
