@@ -188,7 +188,8 @@
   filter: brightness(0.9);
 }
 
-.ws-book:disabled {
+.ws-book:disabled,
+.ws-book.is-off {
   background: #d6d7da;
   color: #a2a3a7;
   filter: none;

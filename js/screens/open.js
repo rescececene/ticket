@@ -169,7 +169,10 @@ const BTN_CAP_MS = 300; // 그 몫의 최대
 const NET_MAX_MS = 100; // 통신 0~0.1초
 // 내 반응이 이 안이면 보장(들어갈 때 남은 자리가 있게). '0.35초 안'(설계서 ★★★ 0번)에 단추가 화면에 그려지기까지 한 장(약 16ms)과
 // 터치가 들어오는 시간을 조금(30ms) 봐줘요(0.35초에 딱 맞춰 누른 사람이 재는 오차로 빠지지 않게).
-const GUARD_REACT_MS = 380;
+const GUARD_REACT_MS = 280; // 반응 0.25초 + 측정 오차 30ms(11-26 난이도 올림: 0.35초 → 0.25초)
+const SPAM_WINDOW_MS = 1000; // 켜지기 전 이 시간 안에
+const SPAM_LOCK_MS = 2000; // 두 번 넘게 누르면 이만큼 잠가요
+const SPAM_TEXT = '짧은 시간에 여러 번 눌러 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.';
 // 대기 시간이 이 안이면 대기 화면 없이 바로 날짜 화면(설계서 ★★★ 5번 ③)
 const SKIP_QUEUE_MS = 3000;
 
@@ -280,6 +283,8 @@ export default {
       tap: ctx.tap, // 시트 단추도 렉 있는 누름(chaos.js 가 '먹통'으로 봐요)
       isAgreed: agree.isAgreed,
       onTap: (info) => press(info),
+      onEarlyTap: (at) => earlyTap(at),
+      acceptTap: (at) => at >= spamUntil,
       open: clock.now() < s.openAt,
     });
 
@@ -339,8 +344,29 @@ export default {
     ctx.on(book, 'click', (ev) => {
       if (firstTapAt != null || openedAt == null || pressed || reloading || !agree.isAgreed()) return;
       const at = clock.eventTime(ev);
-      if (at >= openedAt) firstTapAt = at;
+      if (at >= openedAt && at >= spamUntil) firstTapAt = at;
     });
+
+    // 연타 막기(11-26 사용자: "연타 시 오류 뜨게 해 줘, 한 번만 클릭해야 되도록")
+    // 단추가 켜지기 전 1초 안에 두 번 넘게 누르면 오류 창이 뜨고, 2초(창을 닫은 뒤 0.7초 더) 동안은 눌러도 안 먹어요.
+    let earlyTaps = [];
+    let spamUntil = 0;
+    let spamOpen = false;
+    function earlyTap(at) {
+      if (pressed || spamOpen) return;
+      earlyTaps = earlyTaps.filter((x) => at - x <= SPAM_WINDOW_MS);
+      earlyTaps.push(at);
+      if (earlyTaps.length < 2) return;
+      spamOpen = true;
+      spamUntil = clock.now() + SPAM_LOCK_MS;
+      earlyTaps = [];
+      ctx.bump('spam');
+      ctx.log({ spam: true });
+      Promise.resolve(ctx.alert(SPAM_TEXT)).finally(() => {
+        spamOpen = false;
+        spamUntil = Math.max(spamUntil, clock.now() + 700);
+      });
+    }
 
     // 아래 띠 [예매하기]
     ctx.tap(book, (ev, info) => {
@@ -348,6 +374,8 @@ export default {
       const openAtTap = openedAt != null && info.tapAt >= openedAt;
       if (!openAtTap) {
         ctx.bump('earlyTaps');
+        earlyTap(info.tapAt);
+        if (spamOpen) return;
         if (clock.now() < s.openAt) sheet.open(); // 오픈 전: X 로 닫았던 '예매 대기' 시트가 다시 떠요
         else say('예매 오픈 전입니다.'); // 정각은 지났는데 아직 회색(늦게 열림·먹통)
         return;
@@ -363,6 +391,7 @@ export default {
     // 시트 "티켓 예매하기"와 아래 띠 [예매하기]가 같이 쓰는 처리(반응 = 살아난 순간 → 처음 누른 순간)
     function press(info) {
       if (pressed || reloading || openedAt == null || !(info.tapAt >= openedAt)) return;
+      if (spamOpen || info.tapAt < spamUntil) return; // 연타 잠금 중
       pressed = true;
       book.classList.add('is-wait');
       // 대기 순번용 늦음 = 내 반응 + min(0.3초, 0.15 × 단추가 늦게 열린 시간) + 통신 0~0.1초(위 설명)

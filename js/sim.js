@@ -56,7 +56,7 @@ import { createRng } from './rng.js';
 export const PARAMS = Object.freeze({
   practice: Object.freeze({ users: 3000, drainPerSec: 40, stallChance: 0.08, buyRate: 0.55, pickNoise: 0.08, releaseShare: 0.03, waveShare: 0.02, grabRisk: 0.15, holdSec: 480, pushBack: 0.25, shopMin: 8, shopScale: 7 }),
   real: Object.freeze({ users: 40000, drainPerSec: 100, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.06, releaseShare: 0.07, waveShare: 0.05, grabRisk: 0.6, holdSec: 480, pushBack: 0.5, shopMin: 10, shopScale: 9 }),
-  hell: Object.freeze({ users: 76000, lateUsers: 145000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.05, releaseShare: 0.08, waveShare: 0.06, grabRisk: 1.4, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 11 }),
+  hell: Object.freeze({ users: 80000, lateUsers: 145000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.05, releaseShare: 0.08, waveShare: 0.06, grabRisk: 1.4, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 11 }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -86,10 +86,12 @@ function lateShare(sec) {
  *  1.5초 뒤부터는 늦게 온 사람(lateUsers)도 줄에 붙어요 → arrivedAt. */
 export function pressedShare(sec) {
   if (!(sec > 0)) return 0;
+  // 연타: 버튼이 켜지기 전부터 두드리던 사람들이 켜지는 순간 0.1초 안에 몰려요(11-26 사용자: "난이도 좀만 더, 대기열 쉽게 뚫는 사람이 많네")
+  const spam = 1 - Math.exp(-((sec / 0.08) ** 2));
   const fast = 1 - Math.exp(-((sec / 0.3) ** 2));
   const main = 1 - Math.exp(-((sec / 1.2) ** 1.6));
   const tail = 1 - Math.exp(-sec / 10);
-  return 0.08 * fast + 0.72 * main + 0.2 * tail;
+  return 0.06 * spam + 0.08 * fast + 0.66 * main + 0.2 * tail;
 }
 
 // ── 안쪽 상태 ───────────────────────────────────────────────

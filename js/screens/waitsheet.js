@@ -110,6 +110,8 @@ export function mountWaitSheet(root, opts = {}) {
   const isAgreed = typeof opts.isAgreed === 'function' ? opts.isAgreed : () => true;
   const signal = opts.signal || null;
   const tap = typeof opts.tap === 'function' ? opts.tap : null;
+  const onEarlyTap = typeof opts.onEarlyTap === 'function' ? opts.onEarlyTap : null; // 켜지기 전에 누르면(연타 세기)
+  const acceptTap = typeof opts.acceptTap === 'function' ? opts.acceptTap : () => true; // 연타 잠금 중이면 false
   const eventTime = (ev) => (typeof clk.eventTime === 'function' ? clk.eventTime(ev) : clk.now());
 
   const ac = new AbortController(); // 이 시트가 단 이벤트를 한 번에 떼요
@@ -166,7 +168,8 @@ export function mountWaitSheet(root, opts = {}) {
   const btn = el('button', 'ws-book', '티켓 예매하기');
   btn.type = 'button';
   btn.dataset.test = 'wait-book';
-  btn.disabled = true;
+  btn.setAttribute('aria-disabled', 'true'); // 꺼져도 눌림은 받아요(연타를 세려고). 넘어가지는 않아요
+  btn.classList.add('is-off');
   const foot = el('div', 'ws-foot');
   foot.append(snack, btn);
 
@@ -248,7 +251,8 @@ export function mountWaitSheet(root, opts = {}) {
     const on = !!v;
     if (on === ready) return;
     ready = on;
-    btn.disabled = !on;
+    btn.setAttribute('aria-disabled', on ? 'false' : 'true');
+    btn.classList.toggle('is-off', !on);
     btn.classList.toggle('is-ready', on);
     if (on) {
       readyAt = clk.now();
@@ -285,6 +289,7 @@ export function mountWaitSheet(root, opts = {}) {
   on(btn, 'click', (ev) => {
     if (!ready || !opened) {
       blocked.add(ev);
+      if (opened && !ready && onEarlyTap) onEarlyTap(eventTime(ev));
       return;
     }
     if (!isAgreed()) {
@@ -293,13 +298,14 @@ export function mountWaitSheet(root, opts = {}) {
       return;
     }
     const at = eventTime(ev);
-    if (firstTapAt == null && readyAt != null && at >= readyAt) firstTapAt = at;
+    if (firstTapAt == null && readyAt != null && at >= readyAt && acceptTap(at)) firstTapAt = at;
   });
 
   // 2) 실제로 넘어가는 누름(ctx.tap 을 주면 렉이 걸려요)
   const handle = (ev, info) => {
     if (dead || (ev && blocked.has(ev)) || !ready || !onTap) return undefined;
     const raw = info && Number.isFinite(info.tapAt) ? info.tapAt : eventTime(ev);
+    if (!acceptTap(raw)) return undefined; // 연타 잠금 중
     const tapAt = firstTapAt != null && firstTapAt <= raw ? firstTapAt : raw;
     const firedAt = info && Number.isFinite(info.firedAt) ? info.firedAt : clk.now();
     return onTap({ tapAt, firedAt, lagMs: Math.max(0, firedAt - raw), readyAt, source: 'sheet' });
