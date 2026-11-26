@@ -1,0 +1,203 @@
+/* 진입 화면 두 장(js/screens/entry.js 가 스스로 붙여요) — 이름은 en- 로 시작해요.
+   ① 이동 화면: 흰 바탕 · 글자 로고 · 아주 얇은 파란 막대 · 가운데 글(실제 캡처 치수, 390px 폭 기준)
+   ② 불러오기 화면: 검은 위 띠 아래 회색 덮개 · 아이폰식 회색 막대 스피너 · 검정/보라 두 줄 */
+
+/* 덮개: 스크롤과 상관없이 휴대폰 틀(가운데 최대 430px)을 꽉 덮어요. 검은 띠(40)보다 위, 가운데 창(50)보다 아래. */
+.en-cover {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  z-index: 45;
+  width: 100%;
+  max-width: var(--phone, 430px);
+  transform: translateX(-50%);
+  overflow: hidden;
+  background: #ffffff;
+  color: #111111;
+  font-family: var(--font, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif);
+  text-align: center;
+  touch-action: none;
+  overscroll-behavior: contain;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* ── ① 이동 화면 ─────────────────────────────────────── */
+.en-move {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  padding: calc(env(safe-area-inset-top, 0px) + 21.5vh) 0 32px;
+  background: #ffffff;
+}
+
+/* 글자 로고: 작은 줄 · 큰 세리프 줄 · 작은 줄 */
+.en-logo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: #0b0b0b;
+  line-height: 1;
+}
+
+.en-logo-top,
+.en-logo-sub {
+  font-family: "Avenir Next", "Helvetica Neue", Arial, var(--font, sans-serif);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.en-logo-top {
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+
+.en-logo-main {
+  margin: 8px 0 7px;
+  font-family: "AppleMyungjo", "Nanum Myeongjo", "NanumMyeongjo", "Noto Serif KR", "Noto Serif CJK KR", "Source Han Serif K", "Batang", serif;
+  font-size: 41px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  /* 세리프 굵은 글꼴이 없는 기기에서도 조금 더 굵어 보이게 */
+  -webkit-text-stroke: 0.25px currentColor;
+}
+
+.en-logo-sub {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+/* 아주 얇은 막대: 옅은 회색 바탕 위로 파랑이 왼쪽부터 차요 */
+.en-track {
+  position: relative;
+  align-self: stretch;
+  height: 3px;
+  margin: 56px 16px 0;
+  overflow: hidden;
+  background: #e5e4e6;
+}
+
+.en-fill {
+  position: absolute;
+  inset: 0;
+  background: #0e74f3;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition-property: transform;
+  transition-duration: 0ms;
+  transition-timing-function: cubic-bezier(0.3, 0.55, 0.5, 1);
+}
+
+.en-move-title {
+  margin: 27px 0 0;
+  padding: 0 16px;
+  color: #1a1a1a;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 24px;
+  letter-spacing: -0.03em;
+}
+
+.en-move-desc {
+  margin: 12px 0 0;
+  padding: 0 16px;
+  color: #444444;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 21px;
+  letter-spacing: -0.02em;
+  white-space: pre-line;
+}
+
+/* ── ② 불러오기 화면 ─────────────────────────────────── */
+.en-load {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: #c9c7cb;
+}
+
+/* 위 띠는 공통 .bar 모양 그대로(오른쪽 '나가기') */
+.en-load .en-bar {
+  position: relative;
+  top: auto;
+  flex: none;
+}
+
+.en-load-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 24px calc(var(--bar-h, 46px) + env(safe-area-inset-bottom, 0px));
+}
+
+.en-load-title,
+.en-load-accent {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 24px;
+  letter-spacing: -0.03em;
+}
+
+.en-load-title {
+  color: #111111;
+}
+
+.en-load-accent {
+  color: var(--purple, #7e38e4);
+}
+
+/* 아이폰식 회색 막대 스피너: 막대 8개가 한 칸씩 돌아요(그림 없이 CSS 만) */
+.en-spinner {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 18px;
+  animation: en-spin 0.8s steps(8, end) infinite;
+}
+
+.en-spinner i {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 4px;
+  height: 10px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: #4f4e53;
+  transform-origin: 50% 17px;
+}
+
+.en-spinner i:nth-child(1) { transform: rotate(0deg); opacity: 0.22; }
+.en-spinner i:nth-child(2) { transform: rotate(45deg); opacity: 0.3; }
+.en-spinner i:nth-child(3) { transform: rotate(90deg); opacity: 0.38; }
+.en-spinner i:nth-child(4) { transform: rotate(135deg); opacity: 0.47; }
+.en-spinner i:nth-child(5) { transform: rotate(180deg); opacity: 0.57; }
+.en-spinner i:nth-child(6) { transform: rotate(225deg); opacity: 0.68; }
+.en-spinner i:nth-child(7) { transform: rotate(270deg); opacity: 0.82; }
+.en-spinner i:nth-child(8) { transform: rotate(315deg); opacity: 1; }
+
+@keyframes en-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 움직임 줄이기: 막대는 몇 번에 나눠 툭툭 차고, 스피너는 천천히 */
+@media (prefers-reduced-motion: reduce) {
+  .en-fill {
+    transition-timing-function: steps(3, end);
+  }
+  .en-spinner {
+    animation-duration: 2.4s;
+  }
+}

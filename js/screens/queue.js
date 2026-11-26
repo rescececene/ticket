@@ -1,0 +1,164 @@
+// 대기열 — 실제 앱 대기 화면(설계서 ★★★ 4번 새 캡처) 그대로예요(흰 바탕).
+//   큰 두 줄 제목("접속 인원이 많아 대기 중입니다." 검정 / "조금만 기다려주세요." 보라) · 회색 공연 이름(두 줄까지)
+//   → 흰 카드(나의 대기순서 · 아주 큰 숫자 · 굵은 보라 막대 · 옅은 줄 · 현재 대기인원 · 예매율 ⓘ) → 회색 점 목록 두 줄.
+//
+// 시험 계약(누를 것은 예매율 옆 ? 하나뿐이에요. 차례가 오면 저절로 'date' 로 넘어가요)
+//   [data-test="queue-ahead"]     큰 숫자: 글자는 나의 대기순서(앞 사람 수 + 1), data-ahead 에 앞 사람 수
+//   [data-test="queue-bar"]       막대. data-p = 보라가 찬 정도(0.02~1 = 1 − 지금 순번 ÷ 처음 순번)
+//   [data-test="queue-waiting"]   현재 대기인원('12,345명'), data-n 에 숫자
+//   [data-test="queue-rate"]      예매율('37%'), data-rate 에 0~100 정수(= sim.soldShare 를 % 로)
+//   [data-test="queue-rate-help"] 예매율 옆 ? — 누르면 말풍선 [data-test="queue-rate-tip"] 이 열리고 다시 누르면 닫혀요
+//
+// 하는 일
+//   1초 + chaos.reactionDelay('queueTick')(들쭉날쭉)마다 순번을 물어요. chaos.queueHiccup(t) 이 true 면 그때는 숫자를
+//   안 바꿔요(멈칫). 렉이 꺼져 있으면(?chaos=0) 1초마다. 숫자는 늘 진하게 보여요(흐려지는 깜빡임 없음 — css/queue.css).
+//   차례가 오면(멈칫과 상관없이) 바로 'date' 로 가요. 들어올 때 이미 차례면 바로 가요.
+//   다른 앱에 갔다 와도 60초 안이면 그대로예요. 60초 넘게 나가 있었으면 sim.pushBack(… force)으로 뒤로 밀려요(재접속).
+//   새로고침·뒤로 가기는 app.js 가 맨 뒤로 보내 줘요(data.reason 'refresh' | 'back'). 안내 글은 따로 안 띄워요(실제 화면처럼).
+//   '대기열 멈칫' 렉 기록은 chaos.queueHiccup 이 숫자가 한참 멈출 때 'queue' 로 바로 적어요.
+//   '현재 대기인원' = 앞사람 + 나 + 뒷사람(sim.queueAt 의 behind — 늦게 온 사람이 줄 뒤에 붙으면 저절로 늘어요).
+
+const POLL_MS = 1000; // 순번을 다시 묻는 기본 간격(흉내 시간)
+const RETRY_MS = 300; // 다른 이동과 겹쳐 못 넘어갔을 때 다시 해 보는 간격
+const AWAY_MS = 60000; // 이보다 오래 다른 앱에 가 있었으면 뒤로 밀려요
+const BAR_MIN = 0.02; // 막대 최소(2%)
+const TIP_TEXT = '전체 좌석 중 예매된 좌석 비율이에요.';
+
+/** 예매율(0~1) → 화면 정수 %. 다 안 팔렸으면 99% 를 넘지 않고, 하나라도 팔렸으면 0% 로 내리지 않아요. */
+function ratePct(share) {
+  const x = Math.max(0, Math.min(1, Number(share) || 0));
+  if (x >= 1) return 100;
+  return Math.min(99, Math.round(x * 100));
+}
+
+export default {
+  mount(el, ctx) {
+    const { h, fmt, sim, clock, chaos, show } = ctx;
+    const s = ctx.session;
+    if (!s.ticket) s.ticket = sim.joinQueue(s.log.open.lateMs ?? 1000, clock.now());
+    const ticket = s.ticket;
+    if (s.log.queue.rank == null) s.log.queue.rank = ticket.rank;
+
+    // ── 그리기 ──
+    const num = h('p', { class: 'q-num num', 'data-test': 'queue-ahead' }, '');
+    const fill = h('i', { class: 'q-fill' });
+    const bar = h('div', { class: 'q-bar', 'data-test': 'queue-bar', role: 'progressbar', 'aria-label': '대기 진행', 'aria-valuemin': '0', 'aria-valuemax': '100' }, fill);
+    const waiting = h('b', { class: 'q-val num', 'data-test': 'queue-waiting' }, '');
+    const rate = h('b', { class: 'q-val num', 'data-test': 'queue-rate' }, '');
+    const help = h('button', { type: 'button', class: 'q-help', 'data-test': 'queue-rate-help', 'aria-label': '예매율 설명', 'aria-expanded': 'false', 'aria-controls': 'q-tip' }, '?');
+    const tip = h('span', { class: 'q-tip', id: 'q-tip', role: 'tooltip', 'data-test': 'queue-rate-tip', hidden: true }, TIP_TEXT);
+
+    el.append(
+      h('div', { class: 'head q-head' }, h('p', { class: 'head-title' }, '접속 인원이 많아 대기 중입니다.'), h('p', { class: 'head-accent' }, '조금만 기다려주세요.'), h('p', { class: 'head-desc' }, show.title)),
+      h(
+        'section',
+        { class: 'card q-card', 'aria-label': '나의 대기순서' },
+        h('p', { class: 'q-label' }, '나의 대기순서'),
+        num,
+        bar,
+        h(
+          'div',
+          { class: 'q-rows' },
+          h('div', { class: 'q-row' }, h('span', { class: 'q-key' }, '현재 대기인원'), waiting),
+          h('div', { class: 'q-row' }, h('span', { class: 'q-key' }, '예매율', h('span', { class: 'q-help-wrap' }, help, tip)), rate),
+        ),
+      ),
+      h('ul', { class: 'dots q-dots' }, h('li', '잠시만 기다려주시면, 예매하기 페이지로 연결됩니다.'), h('li', '새로고침 하거나 재접속 하시면 대기순서가 초기화 되어 대기시간이 더 길어집니다.')),
+    );
+
+    const render = (st, t) => {
+      const ahead = st.ahead;
+      const mine = ahead + 1; // 나의 대기순서
+      const first = Math.max(1, (Number(ticket.ahead0) || 0) + 1); // 처음 순번
+      const p = Math.max(BAR_MIN, Math.min(1, 1 - mine / first));
+      num.textContent = fmt.num(mine);
+      num.dataset.ahead = String(ahead);
+      fill.style.width = `${(p * 100).toFixed(2)}%`;
+      bar.dataset.p = p.toFixed(3);
+      bar.setAttribute('aria-valuenow', String(Math.round(p * 100)));
+      const people = Math.max(mine, ahead + 1 + st.behind);
+      waiting.textContent = fmt.people(people);
+      waiting.dataset.n = String(people);
+      const pct = ratePct(sim.soldShare(t));
+      rate.textContent = `${pct}%`;
+      rate.dataset.rate = String(pct);
+    };
+
+    // ── 예매율 ? 말풍선(누르면 열리고, 다시 누르면 닫혀요. 다른 곳을 눌러도 닫혀요) ──
+    const setTip = (open) => {
+      tip.hidden = !open;
+      help.setAttribute('aria-expanded', String(open));
+      help.classList.toggle('is-on', open);
+    };
+    ctx.on(help, 'click', (ev) => {
+      ev.stopPropagation();
+      setTip(tip.hidden);
+    });
+    ctx.on(document, 'click', (ev) => {
+      if (!tip.hidden && !tip.contains(ev.target)) setTip(false);
+    });
+
+    // ── 순번 묻기 ──
+    let leaving = false;
+    const goNext = () => {
+      if (leaving) return;
+      leaving = true;
+      ctx.go('date').then((ok) => {
+        if (ok || !ctx.alive()) return;
+        leaving = false; // 다른 이동 중이었으면 조금 뒤 다시
+        ctx.after(RETRY_MS, poll);
+      });
+    };
+
+    function schedule() {
+      const extra = chaos.on ? Math.max(0, Number(chaos.reactionDelay('queueTick')) || 0) : 0;
+      ctx.after(POLL_MS + extra, poll);
+    }
+
+    function poll() {
+      if (leaving) return;
+      if (document.hidden) {
+        schedule(); // 나가 있는 동안은 묻지 않아요(돌아오면 이어서)
+        return;
+      }
+      const t = clock.now();
+      const st = sim.queueAt(ticket, t);
+      if (st.done) {
+        render(st, t);
+        goNext();
+        return;
+      }
+      if (!chaos.queueHiccup(t)) render(st, t); // 멈칫이면 숫자 그대로
+      schedule();
+    }
+
+    const t0 = clock.now();
+    const st0 = sim.queueAt(ticket, t0);
+    render(st0, t0);
+    if (st0.done && !document.hidden) goNext();
+    else schedule();
+
+    // ── 다른 앱에 갔다 오기: 60초 넘게 나가 있었을 때만 뒤로 밀려요(잠깐 알림 보는 건 괜찮아요) ──
+    let hiddenAt = document.hidden ? clock.now() : null;
+    ctx.on(document, 'visibilitychange', () => {
+      if (leaving) return;
+      const t = clock.now();
+      if (document.hidden) {
+        if (hiddenAt == null) hiddenAt = t;
+        return;
+      }
+      const away = hiddenAt == null ? 0 : t - hiddenAt;
+      hiddenAt = null;
+      if (away > AWAY_MS) {
+        // 오래 나가 있었으면 재접속으로 봐요 — 그사이 차례가 왔어도 다시 줄을 서요(보장도 없어져요)
+        sim.pushBack(ticket, t, undefined, { force: true });
+        ctx.bump('pushedBack');
+        ctx.lag('refresh', 0, 1);
+      }
+      const st = sim.queueAt(ticket, t);
+      render(st, t);
+      if (st.done) goNext();
+    });
+  },
+  unmount() {},
+};

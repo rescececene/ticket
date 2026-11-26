@@ -1,0 +1,763 @@
+// 다른 사람들 흉내예요(설계서 '다른 사람들 흉내' — 특히 '대기 순번과 남은 표가 맞아야 해요').
+// 시간 t 는 모두 clock.now() 와 같은 흉내 시각(ms)이에요. 같은 씨앗·같은 오픈 시각이면 결과도 같아요.
+//
+// 표가 팔리는 방법(한 판 시작 때 좌석마다 팔리는 시각을 미리 정해 둬요)
+// - 사람들은 [예매하기]를 누른 순서대로 줄을 서요(pressedShare: 0.1초 안 몇천 명, 1초면 몇만 명).
+// - 대기열은 1초에 drainPerSec 명꼴로, 멈칫했다가 한꺼번에(계단처럼) 들여보내요.
+// - 들어간 사람마다 buyRate(0.55) 확률로 표를 한 장 사요. 보안문자·이선좌·확보 시간 실패로 못 사는 사람도 있어서예요.
+//   들어가서 사기까지는 6초~1분 남짓 걸려요(shopSec).
+//   → 내가 들어갈 때 팔린 표 ≈ (내 앞 사람 수) × 0.55. 다른 사람들도 같은 렉을 겪어서, 들어간 뒤 자리를 고르기까지
+//     20초~1분 남짓 걸려요(shopSec). 그래서 2초 넘게 늦으면 좌석 화면에 닿을 즈음 거의 매진이에요.
+//   → 매진 시각은 따로 정하지 않아요. 대기열이 빠지는 속도에서 저절로 나와요.
+// - 보장(11-26 21:15 사용자: "0.3~0.4초 안에 클릭해야 예매 가능하게"): 반응이 0.35초 안이고 새로고침·뒤로 가기를 안 했으면
+//   joinQueue(…, { guard: true }) — 순번을 guardCap 안으로 묶어요. guardCap = 아래 둘을 다 지키는 가장 뒤 순번이에요.
+//     ① 오픈 뒤 GUARD_ENTRY_SEC(55초) 안에 대기열을 빠져나가요(대기 화면이 60초 안에 끝나게).
+//     ② 빠져나가고 GUARD_MARGIN_SEC(8초) 뒤에도 예매율(soldShare)이 GUARD_SOLD_MAX(78%) 이하예요
+//        (화면이 차례를 알아채기까지 몇 초 걸려도 '들어갈 때 3일 합쳐 20% 넘게 남음'이 지켜지게).
+// - 늦게 온 사람(lateUsers 14만 5천 명)이 오픈 1.5초 뒤부터 줄 뒤에 붙어요. 순번·'현재 대기인원'에만 들어가고 판매는 그대로예요
+//   (그 사람들 차례는 표가 다 팔린 뒤에 와요).
+//   구역·좌석 화면에 처음 들어갈 때 sim.ensureLeft / sim.ensureFree 로 진짜 남은 자리가 있게 해요(없으면 풀린 표로 채워요).
+// - 예매율: sim.soldShare(t) = 3일 합친 전체 좌석 중 t 때 팔린 자리(결제 끝남 + 남이 잡고 있음 + 내 자리) 비율(0~1).
+//   대기 화면의 '예매율 ○%'가 이 값이에요. 좌석 지도·남은 자리 수(soldNow)와 같은 계산이라 서로 꼭 맞아요.
+// - 날짜는 첫날·마지막 날을 더 많이 골라요(DATE_WEIGHT). 그 날이 다 팔리면 남은 날로 가요.
+// - 한 날짜 안에서는 명당(hall 좌석의 want)부터, 운을 조금 섞어서 팔려요.
+// - 풀린 표: 팔린 자리 일부(releaseShare)는 그 사람이 좌석 확보 시간을 넘기거나 취소해서 1~7분 뒤 다시 풀려요.
+//   몇 초(3~10초)만 빈자리였다가 금방 다시 팔려요. 늦게 들어간 사람이 ↻ 로 잡는 표예요.
+// - 점유 해제 물결: 좌석 선택 제한(8분)을 넘긴 사람들 자리가 오픈 8~9분 뒤 한꺼번에 조금 풀렸다가 몇 초 안에 다시 팔려요(waveShare).
+//
+// 쓰는 법(보통 app.js 가 init 을 불러 줘요):
+//   sim.init({ diff: 'hell', seed: 7, openAt })
+//   const ticket = sim.joinQueue(lateMs, t, { guard })   // 순번용 늦음 lateMs(내 반응 + 버튼 늦게 열림 일부 + 통신)
+//   sim.queueAt(ticket, t) → { ahead, behind, total, progress, etaMs, done }
+//   sim.soldShare(t)                                     // 예매율 0~1(대기 화면 '예매율 ○%')
+//   sim.leftByDate('0219', t) / sim.leftByZone('0219', 'B1a', t) / sim.leftByGrade('0219', t)
+//   sim.seatsOf('0219', 'F1', t)                         // 좌석 지도(옛날 정보면 t 를 과거로)
+//   sim.check('0219', 'F1-2-5', tapAt, lagMs)            // 좌석을 누름: 아직 비었나(잡지는 않음)
+//   sim.tryGrab('0219', 'F1-2-5', tapAt, lagMs)          // [좌석선택완료]: 잡기(1인 1매)
+//   sim.autoAssign('0219', ['B1a', 'B1b'], tapAt, lagMs) // 자동배정: 그 구역에서 남은 자리 하나 잡기
+
+import { ZONES, SEATS, seatIndex, zoneById } from './hall.js';
+import { SHOW } from './show.js';
+import { createRng } from './rng.js';
+
+/** 난이도별 숫자. 바꾸고 싶으면 app_requests 로 적어 주세요(모두에게 영향이 가요).
+ *   users        빠른 사람(오픈 순간 누르는 사람) 수(설계서: 연습 3,000 · 실전 40,000 · 지옥 76,000 — 11-26 21:15 사용자 "0.3~0.4초 안에 클릭해야 예매 가능하게")
+ *   lateUsers    늦게 온 사람 수(지옥 145,000 — 11-26 21:31 사용자 "20만까지 대기열 늘어나게"). 오픈 1.5초 뒤부터 줄 뒤에 붙어요: 145000 × (1 − e^(−(t − 1.5)/12)). 순번·'현재 대기인원'에만 들어가요
+ *   drainPerSec  대기열이 1초에 들여보내는 평균 사람 수(매진 시각이 여기서 나와요)
+ *   stallChance  대기열이 한동안 멈칫할 확률(들여보내는 차례마다)
+ *   buyRate      들어간 사람이 표를 사 가는 확률(설계서 0.55)
+ *   pickNoise    명당 순서에 섞는 운(클수록 좋은 자리가 늦게까지 남기도 해요)
+ *   releaseShare 팔린 자리 가운데 나중에 다시 풀리는 비율(풀린 표)
+ *   waveShare    오픈 8~9분 뒤 한꺼번에 풀리는 비율(점유 해제 물결 — 좌석 선택 8분을 넘긴 사람들)
+ *   shopMin, shopScale  들어간 사람이 자리를 고르기까지 걸리는 시간(초) = shopMin + 감마(2, shopScale)
+ *   grabRisk     같은 좌석을 노리는 사람이 많은 정도(클수록 늦은 반응이 잘 뺏겨요)
+ *   holdSec      (예전) 좌석을 잡은 뒤 결제까지 주는 시간 — 지금은 app.js 가 '좌석 선택 제한 8분'(setDeadline)을 줘요
+ *   pushBack     대기열 화면을 벗어났을 때 뒤로 밀리는 정도(1 = 맨 뒤) */
+export const PARAMS = Object.freeze({
+  practice: Object.freeze({ users: 3000, drainPerSec: 40, stallChance: 0.08, buyRate: 0.55, pickNoise: 0.08, releaseShare: 0.03, waveShare: 0.02, grabRisk: 0.15, holdSec: 480, pushBack: 0.25, shopMin: 8, shopScale: 7 }),
+  real: Object.freeze({ users: 40000, drainPerSec: 100, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.06, releaseShare: 0.07, waveShare: 0.05, grabRisk: 0.6, holdSec: 480, pushBack: 0.5, shopMin: 10, shopScale: 9 }),
+  hell: Object.freeze({ users: 76000, lateUsers: 145000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.05, releaseShare: 0.08, waveShare: 0.06, grabRisk: 1.4, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 11 }),
+});
+
+/** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
+export const DATE_WEIGHT = Object.freeze({ '0219': 0.37, '0220': 0.26, '0221': 0.37 });
+
+const DATE_IDS = SHOW.dates.map((d) => d.id);
+const N = SEATS.length;
+const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+/** 보장 순번 상한을 정하는 값(반응 0.35초 안 · 새로고침·뒤로 가기 없음일 때만 써요). 위 '보장' 설명을 봐요. */
+const GUARD_ENTRY_SEC = 55; // 오픈 뒤 이 초 안에 대기열을 빠져나가요(대기 화면이 60초 안에 끝나게)
+const GUARD_MARGIN_SEC = 8; // 화면이 차례를 알아채기까지 걸릴 수 있는 시간
+const GUARD_SOLD_MAX = 0.78; // 그때까지 예매율이 이 값 이하(3일 합쳐 20% 넘게 남게 — 설계서 ★★★ 0번)
+
+/** 늦게 온 사람이 줄에 붙기 시작하는 때(오픈 뒤 초)와 몰려오는 빠르기(초). */
+const LATE_START_SEC = 1.5;
+const LATE_TAU_SEC = 12;
+
+/** 오픈 뒤 sec 초까지 온 늦은 사람 비율(0~1). */
+function lateShare(sec) {
+  return sec > LATE_START_SEC ? 1 - Math.exp(-(sec - LATE_START_SEC) / LATE_TAU_SEC) : 0;
+}
+
+/** 오픈 뒤 sec 초까지 [예매하기]를 누른 사람 비율(서버가 받은 때 기준).
+ *  아주 빠른 손 8% · 보통 72%(1초 안팎) · 늦게 오는 꼬리 20%.
+ *  지옥(빠른 사람 76,000명)이면 0.15초 ≈ 3,500번째, 0.25초 ≈ 7,700번째, 0.35초 ≈ 1만 2천, 0.45초 ≈ 1만 6천, 1초 ≈ 3만 6천 번째.
+ *  1.5초 뒤부터는 늦게 온 사람(lateUsers)도 줄에 붙어요 → arrivedAt. */
+export function pressedShare(sec) {
+  if (!(sec > 0)) return 0;
+  const fast = 1 - Math.exp(-((sec / 0.3) ** 2));
+  const main = 1 - Math.exp(-((sec / 1.2) ** 1.6));
+  const tail = 1 - Math.exp(-sec / 10);
+  return 0.08 * fast + 0.72 * main + 0.2 * tail;
+}
+
+// ── 안쪽 상태 ───────────────────────────────────────────────
+let diff = 'hell';
+let P = PARAMS.hell;
+let seed = 1;
+let openAt = 0;
+let batches = new Float64Array([0]); // 대기열이 사람을 들여보내는 때(오픈 뒤 초)
+let procAt = new Float64Array([0]); // batches[i] 때까지 들여보낸 사람 수
+// 날짜 → 좌석마다 { first: 처음 팔린 시각, rel: 다시 풀린 시각, back: 다시 팔린 시각 } (ms, 없으면 Infinity)
+let book = {};
+let saleTimes = {}; // 날짜 → 팔린 시각 오름차순(판매 속도 재기용)
+let fullAt = {}; // 날짜 → 다 팔린 시각(Infinity = 안 다 팔림)
+let held = []; // 내가 잡은 좌석 [{ dateId, seatId, at, holdUntil }] — 1인 1매라 많아야 하나
+let deadline = null; // 좌석 선택 제한(8분)이 끝나는 시각 — app.js 가 날짜 화면에 처음 들어갈 때 정해요
+let guardCap = Infinity; // 보장 순번 상한(들어가는 순간 3일 합쳐 20% 넘게 남는 순번)
+const guarded = new Set(); // 보장으로 풀어 준 자리('0219:123') — 뺏길 세기를 낮춰요
+let grabRng = createRng(1);
+let releaseRng = createRng(2);
+let guardRng = createRng(3);
+let ready = false;
+
+function buildBatches(r) {
+  const out = [0];
+  let t = 0;
+  while (t < 3600) {
+    t += r.chance(P.stallChance) ? r.range(4, 10) : r.range(0.6, 2.6);
+    out.push(t);
+  }
+  return Float64Array.from(out);
+}
+
+/** 오픈 뒤 sec 초까지 줄에 선 사람 수(빠른 사람 + 늦게 온 사람). */
+function arrivedAt(sec) {
+  if (!(sec > 0)) return 0;
+  return P.users * pressedShare(sec) + (P.lateUsers || 0) * lateShare(sec);
+}
+
+function rawProcessed(b) {
+  return Math.min(P.drainPerSec * b, arrivedAt(b));
+}
+
+function lastBatchIndex(sec) {
+  let lo = 0;
+  let hi = batches.length - 1;
+  if (sec >= batches[hi]) return hi;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (batches[mid] <= sec) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** 오픈 뒤 sec 초까지 대기열을 빠져나간 사람 수(계단처럼 늘어요). */
+function processedAt(sec) {
+  if (!(sec > 0)) return 0;
+  const last = batches.length - 1;
+  if (sec >= batches[last]) return rawProcessed(sec);
+  return procAt[lastBatchIndex(sec)];
+}
+
+/** 대기 순번 rank(앞에 선 사람 수)인 사람이 들어가는 때(오픈 뒤 초). 끝내 못 들어가면 Infinity. */
+function entrySec(rank) {
+  let lo = 0;
+  let hi = procAt.length - 1;
+  if (procAt[hi] < rank) return Infinity;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (procAt[mid] >= rank) hi = mid;
+    else lo = mid + 1;
+  }
+  return batches[lo];
+}
+
+/** 들어가서 자리를 고르기까지 걸리는 시간(초). 다른 사람들도 날짜·보안문자·구역 화면에서 같은 렉을 겪어요.
+ *  지옥: 12초 + 감마(2, 11) → 평균 34초쯤, 길면 1분 반. */
+function shopSec(r) {
+  const g = -P.shopScale * (Math.log(1 - r.next()) + Math.log(1 - r.next()));
+  return Math.min(150, P.shopMin + g);
+}
+
+function newBook() {
+  const first = new Float64Array(N).fill(Infinity);
+  const rel = new Float64Array(N).fill(Infinity);
+  const back = new Float64Array(N).fill(Infinity);
+  return { first, rel, back };
+}
+
+/** 한 판의 판매표를 만들어요. */
+function buildSales(r) {
+  // 날짜마다 팔리는 좌석 순서: 명당 점수 + 운
+  const order = {};
+  const nextK = {};
+  for (const d of DATE_IDS) {
+    const rr = r.fork(`order:${d}`);
+    const key = new Float64Array(N);
+    for (let i = 0; i < N; i++) key[i] = SEATS[i].want + rr.normal(0, P.pickNoise);
+    order[d] = Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => key[b] - key[a]);
+    nextK[d] = 0;
+    book[d] = newBook();
+    fullAt[d] = Infinity;
+  }
+  // 사는 사람들: 앞 순번부터. 다 팔리고도 남을 만큼(들어가는 중인 사람 몫까지) 만들어요.
+  const need = N * DATE_IDS.length;
+  const total = Math.round(P.users * P.buyRate);
+  const count = Math.min(total, need + Math.round(P.buyRate * P.drainPerSec * 150));
+  const rb = r.fork('buyers');
+  const times = new Float64Array(count);
+  for (let j = 0; j < count; j++) {
+    const rank = (j + rb.next()) / P.buyRate; // 이 사람 앞에 선 사람 수
+    times[j] = entrySec(rank) + shopSec(rb);
+  }
+  times.sort();
+  const rd = r.fork('dates');
+  for (let j = 0; j < count; j++) {
+    const sec = times[j];
+    if (!Number.isFinite(sec)) break;
+    let wsum = 0;
+    for (const d of DATE_IDS) if (nextK[d] < N) wsum += DATE_WEIGHT[d] ?? 1 / 3;
+    if (wsum <= 0) break; // 3일 모두 매진
+    let x = rd.next() * wsum;
+    let pick = null;
+    for (const d of DATE_IDS) {
+      if (nextK[d] >= N) continue;
+      pick = d;
+      x -= DATE_WEIGHT[d] ?? 1 / 3;
+      if (x < 0) break;
+    }
+    const i = order[pick][nextK[pick]++];
+    const at = openAt + sec * 1000 + rd.range(-300, 300);
+    book[pick].first[i] = at;
+    if (nextK[pick] >= N) fullAt[pick] = at;
+  }
+  // 풀린 표: 그 사람이 결제를 못 끝내서 다시 풀렸다가 몇 초 뒤 다시 팔려요(가끔 한두 자리씩)
+  // 점유 해제 물결: 좌석 선택 제한 8분을 넘긴 사람들 자리가 오픈 8~9분 뒤 한꺼번에 조금 풀려요
+  const rr = r.fork('release');
+  const waveAt = openAt + rr.range(485, 525) * 1000;
+  for (const d of DATE_IDS) {
+    const b = book[d];
+    for (let i = 0; i < N; i++) {
+      if (!Number.isFinite(b.first[i])) continue;
+      const x = rr.next();
+      if (x < P.releaseShare) {
+        b.rel[i] = b.first[i] + rr.range(60, 420) * 1000;
+        b.back[i] = b.rel[i] + rr.range(3, 10) * 1000;
+      } else if (x < P.releaseShare + (P.waveShare || 0) && b.first[i] < waveAt - 20000) {
+        b.rel[i] = waveAt + rr.range(0, 25) * 1000;
+        b.back[i] = b.rel[i] + rr.range(2, 9) * 1000;
+      }
+    }
+    saleTimes[d] = Float64Array.from(b.first.filter(Number.isFinite)).sort();
+  }
+}
+
+/** 3일 합쳐 t 까지 (처음) 팔린 자리 수(풀린 표는 빼고 셈). */
+function soldTotalAt(t) {
+  let n = 0;
+  for (const d of DATE_IDS) n += countBetween(saleTimes[d], -Infinity, t);
+  return n;
+}
+
+/** 끝까지 갈 수 있는 가장 뒤 순번(대기열이 끝내 들여보내는 사람 수 − 1, 접속자 수의 99.5% 안).
+ *  순번이 이보다 뒤면 대기열이 영영 안 끝나요 → 순번을 만드는 곳(joinQueue·joinEnd·pushBack)과 queueAt 이 모두 이 안으로 묶어요. */
+function rankMax() {
+  const reach = Math.floor(procAt[procAt.length - 1]) - 1;
+  return Math.max(0, Math.min(Math.round((P.users + (P.lateUsers || 0)) * 0.995), reach));
+}
+
+/** 순번 바로잡기: 숫자가 아니거나 범위를 넘으면 끝까지 갈 수 있는 순번 안으로. */
+function fitRank(rank) {
+  const r = Math.round(Number(rank));
+  return Number.isFinite(r) ? Math.max(0, Math.min(rankMax(), r)) : rankMax();
+}
+
+/** 보장 순번 상한: 그 순번이
+ *  ① 오픈 뒤 GUARD_ENTRY_SEC 안에 대기열을 빠져나가고
+ *  ② 빠져나가고 GUARD_MARGIN_SEC 뒤에도 3일 합쳐 팔린 자리가 GUARD_SOLD_MAX 이하인 가장 뒤 순번.
+ *  (팔린 자리는 풀린 표를 빼지 않은 '처음 팔린' 수라 화면의 예매율보다 조금 크거나 같아요 → 넉넉한 쪽이에요.) */
+function buildGuardCap() {
+  const total = N * DATE_IDS.length;
+  const okAt = (rank) => {
+    const sec = entrySec(rank);
+    if (!Number.isFinite(sec) || sec > GUARD_ENTRY_SEC) return false;
+    return soldTotalAt(openAt + (sec + GUARD_MARGIN_SEC) * 1000) <= total * GUARD_SOLD_MAX;
+  };
+  let lo = 0;
+  let hi = rankMax();
+  if (okAt(hi)) return hi;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (okAt(mid)) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** t 때 팔렸나(내 것인지는 안 봐요). */
+function soldNow(b, i, t) {
+  if (!(t >= b.first[i])) return false;
+  return !(t >= b.rel[i] && t < b.back[i]);
+}
+
+/** t 때 비어 있는 자리가 (다른 사람에게) 팔리는 다음 시각. 이미 팔렸으면 -Infinity. */
+function nextSale(b, i, t) {
+  if (t < b.first[i]) return b.first[i];
+  if (t >= b.rel[i] && t < b.back[i]) return b.back[i];
+  return -Infinity;
+}
+
+/** at 때 그 자리를 누가(나든 남이든) 가져갔다고 적어요. */
+function takeAt(b, i, at) {
+  if (at < b.first[i]) {
+    b.first[i] = at;
+    if (b.rel[i] <= at) b.rel[i] = b.back[i] = Infinity;
+  } else if (at >= b.rel[i] && at < b.back[i]) {
+    b.back[i] = at;
+  }
+}
+
+function countBetween(arr, a, z) {
+  // a < x <= z 인 개수
+  const ub = (v) => {
+    let lo = 0;
+    let hi = arr.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (arr[mid] <= v) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  return Math.max(0, ub(z) - ub(a));
+}
+
+function heldIndex(dateId, seatId) {
+  return held.findIndex((h) => h.dateId === dateId && h.seatId === seatId);
+}
+
+function freeCount(dateId, from, to, t) {
+  const b = book[dateId];
+  let n = 0;
+  for (let i = from; i < to; i++) if (!soldNow(b, i, t)) n++;
+  return n;
+}
+
+/** 같은 좌석을 노리는 다른 사람들 세기(1초에 뺏길 세기). 판매가 한창일수록, 남은 자리가 적을수록, 좋은 자리일수록 커요. */
+function hazard(dateId, i, t) {
+  const rate = countBetween(saleTimes[dateId], t - 5000, t + 5000) / 10; // 1초에 팔리는 자리 수
+  const left = Math.max(1, freeCount(dateId, 0, N, t));
+  const crowd = 4; // 같은 (늦은) 지도를 보는 사람들
+  const calm = guarded.has(`${dateId}:${i}`) ? 0.12 : 1; // 방금 풀린 자리라 아직 아는 사람이 적어요
+  return P.grabRisk * crowd * (rate / left) * (0.4 + SEATS[i].want) * calm;
+}
+
+/** 한 좌석 판정. 뺏기면 그 좌석을 판 것으로 적어요(이후에도 계속 팔린 자리). */
+function judge(dateId, i, tapAt, lag) {
+  const b = book[dateId];
+  const decideAt = tapAt + lag;
+  if (soldNow(b, i, tapAt)) return { ok: false, reason: 'sold', soldAt: b.first[i] };
+  const nxt = nextSale(b, i, tapAt);
+  if (nxt <= decideAt) {
+    return { ok: false, reason: 'taken', soldAt: nxt };
+  }
+  const pLose = 1 - Math.exp(-hazard(dateId, i, tapAt) * (lag / 1000 + 0.15));
+  if (grabRng.next() < pLose) {
+    const at = tapAt + grabRng.next() * Math.max(lag, 1);
+    takeAt(b, i, at);
+    return { ok: false, reason: 'taken', soldAt: at };
+  }
+  return { ok: true, reason: 'ok', soldAt: nxt };
+}
+
+function need() {
+  if (!ready) throw new Error('sim.init() 을 먼저 불러야 해요');
+}
+
+/** t − before 부터 t + keepMs 까지 내내 비어 있는 자리인가(내가 잡은 자리는 빼요). */
+function steadyFree(dateId, b, i, t, before, keepMs) {
+  if (heldIndex(dateId, SEATS[i].id) >= 0) return false;
+  const a = t - before;
+  if (soldNow(b, i, a) || soldNow(b, i, t)) return false;
+  // 그 사이에 팔렸다가 다시 풀린 자리도 빼요(사이에 한 번이라도 팔린 때가 있으면 안 돼요)
+  if (b.first[i] <= t && !(b.rel[i] <= a && b.back[i] > t)) return false;
+  const nxt = nextSale(b, i, t);
+  return nxt === Infinity || nxt > t + keepMs;
+}
+
+/** 보장 채우기: zones 안에 진짜 남은 자리가 min 개보다 적으면 팔린 자리를 [t − before, t + keep] 동안 풀어요. */
+function guardFill(dateId, zones, t, min, before, keep) {
+  const b = book[dateId];
+  if (!b || !zones.length) return 0;
+  const a = t - before;
+  let have = 0;
+  const cand = [];
+  for (const z of zones) {
+    for (let i = z.first; i < z.first + z.count; i++) {
+      if (steadyFree(dateId, b, i, t, before, 15000)) have++;
+      else if (b.first[i] < a - 1000 && (b.rel[i] === Infinity || b.back[i] < a - 1000) && heldIndex(dateId, SEATS[i].id) < 0) cand.push(i);
+    }
+  }
+  const want = Math.max(0, min - have);
+  let made = 0;
+  for (let k = 0; k < want && cand.length; k++) {
+    const j = Math.floor(guardRng.next() * cand.length);
+    const i = cand[j];
+    cand[j] = cand[cand.length - 1];
+    cand.pop();
+    b.rel[i] = Math.max(b.first[i] + 1, a - guardRng.range(500, 3000));
+    b.back[i] = t + guardRng.range(keep[0], keep[1]);
+    guarded.add(`${dateId}:${i}`);
+    made++;
+  }
+  return made;
+}
+
+function hold(dateId, seatId, decideAt) {
+  for (const h of [...held]) if (h.dateId !== dateId || h.seatId !== seatId) sim.release(h.dateId, h.seatId, decideAt);
+  takeAt(book[dateId], seatIndex(seatId), decideAt); // 남은 자리에서 빠져요
+  const holdUntil = deadline != null ? deadline : decideAt + P.holdSec * 1000;
+  held = [{ dateId, seatId, at: decideAt, holdUntil }];
+  return { ok: true, reason: 'ok', seats: [seatId], seatId, holdUntil };
+}
+
+export const sim = {
+  /** 새 판 준비. diff: 'practice'|'real'|'hell', seed: 숫자, openAt: 오픈 시각(ms). */
+  init({ diff: d = 'hell', seed: s = 1, openAt: o = Date.now() } = {}) {
+    diff = PARAMS[d] ? d : 'hell';
+    P = PARAMS[diff];
+    seed = s;
+    openAt = o;
+    const r = createRng(seed).fork('sim');
+    batches = buildBatches(r.fork('queue'));
+    procAt = Float64Array.from(batches, (b) => rawProcessed(b));
+    book = {};
+    saleTimes = {};
+    fullAt = {};
+    held = [];
+    deadline = null;
+    guarded.clear();
+    buildSales(r.fork('sales'));
+    guardCap = buildGuardCap();
+    grabRng = r.fork('grab');
+    releaseRng = r.fork('release-mine');
+    guardRng = r.fork('guard');
+    ready = true;
+  },
+
+  /** 좌석 선택 제한(8분)이 끝나는 시각(ms). 잡은 자리의 holdUntil 이 이 시각이 돼요. null 이면 지워요. */
+  setDeadline(t) {
+    deadline = Number.isFinite(t) ? t : null;
+    for (const x of held) x.holdUntil = deadline != null ? deadline : x.at + P.holdSec * 1000;
+  },
+  get deadline() {
+    return deadline;
+  },
+  /** 보장 순번 상한(시험·확인용). */
+  get guardCap() {
+    return guardCap;
+  },
+
+  get diff() {
+    return diff;
+  },
+  get seed() {
+    return seed;
+  },
+  get openAt() {
+    return openAt;
+  },
+  /** 지금 난이도 숫자(PARAMS 한 칸 복사본). */
+  get params() {
+    return { ...P };
+  },
+  get users() {
+    return P.users;
+  },
+  /** 하루치 좌석 수. */
+  get seatsPerDate() {
+    return N;
+  },
+
+  // ── 접속·대기열 ──────────────────────────────────────────
+
+  /** t 까지 [예매하기]를 누른 사람 수. */
+  pressedBy(t) {
+    return Math.round(arrivedAt((t - openAt) / 1000));
+  },
+
+  /** 오픈 뒤 t 까지 대기열을 빠져나간(예매 화면으로 들어간) 사람 수. */
+  processedBy(t) {
+    return Math.round(processedAt((t - openAt) / 1000));
+  },
+
+  /** 지금 접속해 있는 사람 수(흉내). 오픈 2분 전부터 점점 늘어요. */
+  online(t) {
+    if (t >= openAt) return P.users;
+    const ramp = clamp01(1 - (openAt - t) / 120000);
+    return Math.round(P.users * (0.35 + 0.65 * ramp));
+  },
+
+  /** 오픈보다 lateMs 늦게 누르면 내 앞에 선 사람 수(= 나보다 먼저 누른 사람 수). 같은 값이면 같은 답. */
+  rankFor(lateMs) {
+    const late = Math.max(0, Number(lateMs) || 0);
+    const wiggle = 1 + (createRng(`${seed}:rank:${Math.round(Math.min(late, 1e9))}`).next() - 0.5) * 0.06;
+    // 흔들림 때문에 순번이 접속자 수를 넘으면 대기열이 영영 안 끝나요 → 끝까지 갈 수 있는 순번 안으로
+    // 1.5초 넘어서 누르면 그때까지 온 늦은 사람들 뒤에 서요(arrivedAt)
+    return fitRank(arrivedAt(late / 1000) * wiggle);
+  },
+
+  /** 대기열에 들어가요. lateMs: 순번용 늦음(내 반응 + 버튼 늦게 열림 일부 + 통신), t: 들어간 시각(기본: 오픈 + lateMs).
+   *  opts.guard: 반응이 0.35초 안이면 true — 순번을 guardCap 안으로 묶어요(들어가는 순간 3일 합쳐 20% 넘게 남게).
+   *  돌려주는 표(ticket): { rank, lateMs, joinedAt, ahead0, pushedBack, guard, capped } — session.ticket 에 넣고 queueAt 에 넘겨요. */
+  joinQueue(lateMs, t, { guard = false } = {}) {
+    need();
+    const late = Math.max(0, Number(lateMs) || 0);
+    const at = Number.isFinite(t) ? t : openAt + Math.min(late, 36e5);
+    let rank = sim.rankFor(late);
+    let capped = false;
+    if (guard && rank > guardCap) {
+      rank = fitRank(guardCap - createRng(`${seed}:cap:${Math.round(Math.min(late, 1e9))}`).range(0, 400));
+      capped = true;
+    }
+    const ahead0 = Math.max(0, Math.round(rank - processedAt((at - openAt) / 1000)));
+    return { rank, lateMs: late, joinedAt: at, ahead0, pushedBack: 0, guard: !!guard, capped };
+  },
+
+  /** 줄 맨 뒤로 들어가요(새로고침·뒤로 가기의 대가). t 까지 누른 사람이 모두 내 앞이에요. */
+  joinEnd(t) {
+    need();
+    const rank = fitRank(sim.pressedBy(t));
+    const ahead0 = Math.max(1, Math.round(rank - processedAt((t - openAt) / 1000)));
+    return { rank, lateMs: Math.max(0, t - openAt), joinedAt: t, ahead0, pushedBack: 1, guard: false, capped: false };
+  },
+
+  /** t 때 대기열 모습. 숫자는 계단처럼(멈칫했다가 한꺼번에) 줄어요.
+   *  { ahead: 내 앞 사람, behind: 내 뒤 사람, total: 지금까지 누른 사람,
+   *    progress: 0~1, etaMs: 예상 남은 시간, done: 내 차례가 왔나 }
+   *  순번이 끝까지 갈 수 있는 범위를 넘었으면(손으로 만든 표 등) 그 안으로 쳐요 — 대기열은 언젠가 꼭 끝나요. */
+  queueAt(ticket, t) {
+    need();
+    const sec = (t - openAt) / 1000;
+    const rank = fitRank(ticket.rank);
+    const total = Math.round(arrivedAt(sec)); // 지금까지 줄에 선 사람(빠른 사람 + 늦게 온 사람)
+    const ahead = Math.max(0, Math.round(rank - processedAt(sec)));
+    const behind = Math.max(0, total - rank - 1);
+    const progress = ticket.ahead0 > 0 ? clamp01(1 - ahead / ticket.ahead0) : 1;
+    return { ahead, behind, total, progress, etaMs: (ahead / P.drainPerSec) * 1000, done: ahead === 0 };
+  },
+
+  /** 예매율: 3일 합친 전체 좌석 중 t 때 팔린 자리(결제 끝남 + 남이 잡고 있음 + 내 자리) 비율(0~1).
+   *  풀린 표가 떠 있는 동안은 그만큼 내려가요. leftByDate·seatsOf 와 같은 계산이에요. */
+  soldShare(t) {
+    need();
+    const total = N * DATE_IDS.length;
+    return total > 0 ? clamp01(sim.soldBy(t) / total) : 0;
+  },
+
+  /** 대기열 화면을 벗어났을 때 뒤로 밀어요(ticket 을 바꿔요). share: 0~1(기본은 난이도 값).
+   *  force: 그사이 차례가 왔어도 밀어요(오래 나가 있었으면 다시 줄을 서요).
+   *  → { before: 밀리기 전 내 앞 사람, after: 밀린 뒤 내 앞 사람 } */
+  pushBack(ticket, t, share = P.pushBack, { force = false } = {}) {
+    need();
+    const st = sim.queueAt(ticket, t);
+    if (st.done && !force) return { before: 0, after: 0 };
+    const pressed = Math.min(rankMax(), st.total);
+    const from = fitRank(ticket.rank);
+    const room = Math.max(0, pressed - from);
+    const move = Math.max(Math.round(room * clamp01(share)), Math.round(P.users * 0.02));
+    // 이미 맨 뒤(누른 사람 수보다 뒤)였으면 그대로 — 밀다가 오히려 앞으로 가지 않게요
+    ticket.rank = fitRank(Math.max(from, Math.min(Math.max(pressed, from), from + move)));
+    ticket.guard = false;
+    const after = sim.queueAt(ticket, t).ahead;
+    ticket.ahead0 = Math.max(after, 1);
+    ticket.pushedBack = (ticket.pushedBack || 0) + 1;
+    return { before: st.ahead, after };
+  },
+
+  // ── 자리 ────────────────────────────────────────────────
+
+  /** 그 날짜에 남은 자리 수(t 때). 내가 잡은 자리는 빼요. 풀린 표가 떠 있으면 그만큼 늘어요. */
+  leftByDate(dateId, t) {
+    need();
+    return book[dateId] ? freeCount(dateId, 0, N, t) : 0;
+  },
+
+  /** 그 날짜·구역(조각 id)에 남은 자리 수(t 때). */
+  leftByZone(dateId, zoneId, t) {
+    need();
+    const z = zoneById(zoneId);
+    return z && book[dateId] ? freeCount(dateId, z.first, z.first + z.count, t) : 0;
+  },
+
+  /** 그 날짜 등급별 남은 자리 수(t 때) → { vip, general, wheel } — [잔여좌석보기] 창. */
+  leftByGrade(dateId, t) {
+    need();
+    const out = { vip: 0, general: 0, wheel: 0 };
+    if (!book[dateId]) return out;
+    for (const z of ZONES) out[z.grade] += freeCount(dateId, z.first, z.first + z.count, t);
+    return out;
+  },
+
+  /** 3일 합쳐 t 까지 팔린 자리 수(내가 잡은 자리 포함). */
+  soldBy(t) {
+    need();
+    let n = 0;
+    for (const d of DATE_IDS) n += N - freeCount(d, 0, N, t);
+    return n;
+  },
+
+  /** 구역 전체 좌석 수. */
+  totalByZone(zoneId) {
+    const z = zoneById(zoneId);
+    return z ? z.count : 0;
+  },
+
+  /** 좌석이 (처음) 팔리는 시각 ms. Infinity 면 안 팔려요. 없는 좌석은 NaN. */
+  soldAt(dateId, seatId) {
+    need();
+    const i = seatIndex(seatId);
+    return i < 0 || !book[dateId] ? NaN : book[dateId].first[i];
+  },
+
+  /** t 때 팔렸나(내가 잡은 자리는 false). */
+  isSold(dateId, seatId, t) {
+    need();
+    if (heldIndex(dateId, seatId) >= 0) return false;
+    const i = seatIndex(seatId);
+    return i < 0 || !book[dateId] ? true : soldNow(book[dateId], i, t);
+  },
+
+  /** 구역 좌석들의 t 때 모습: [{ id, row, num, x, y, want, soldAt, sold, mine }]. 좌석 지도 그릴 때 써요.
+   *  '몇 초 늦게 갱신되는 지도'는 t 대신 (지금 − 늦음)을 넘기면 돼요. */
+  seatsOf(dateId, zoneId, t) {
+    need();
+    const z = zoneById(zoneId);
+    const b = book[dateId];
+    if (!z || !b) return [];
+    const out = new Array(z.count);
+    for (let k = 0; k < z.count; k++) {
+      const i = z.first + k;
+      const s = SEATS[i];
+      const own = heldIndex(dateId, s.id) >= 0;
+      out[k] = { id: s.id, row: s.row, num: s.num, x: s.x, y: s.y, want: s.want, soldAt: b.first[i], sold: !own && soldNow(b, i, t), mine: own };
+    }
+    return out;
+  },
+
+  /** 좌석을 눌렀을 때: 반응을 기다린 사이(lagMs)에 팔렸는지 봐요. 잡지는 않아요(선택 표시만 할 때).
+   *  반응이 늦을수록, 좋은 자리일수록, 판매가 한창일수록 잘 뺏겨요. 뺏기면 그 자리는 계속 팔린 자리예요.
+   *  → { ok, reason: 'ok' | 'mine' | 'sold'(누르기 전에 이미 팔림 — 지도가 늦게 갱신) | 'taken'(기다리는 사이 팔림) | 'none', soldAt } */
+  check(dateId, seatId, tapAt, lagMs = 0) {
+    need();
+    const i = seatIndex(seatId);
+    if (i < 0 || !book[dateId]) return { ok: false, reason: 'none', soldAt: NaN };
+    if (heldIndex(dateId, seatId) >= 0) return { ok: true, reason: 'mine', soldAt: book[dateId].first[i] };
+    return judge(dateId, i, tapAt, Math.max(0, Number(lagMs) || 0));
+  },
+
+  /** 좌석 확보([좌석선택완료] 판정). 1인 1매라 좌석 하나만 잡아요(배열을 주면 첫 칸만 봐요).
+   *  성공하면 전에 잡은 자리는 놓고 이 자리만 내 것(sim.held).
+   *  → { ok: true, reason: 'ok', seats: [id], seatId, holdUntil }
+   *    { ok: false, reason: 'sold'|'taken'|'none', lost: [id], reasons: { id: 이유 } } */
+  tryGrab(dateId, seatIds, tapAt, lagMs = 0) {
+    need();
+    const id = Array.isArray(seatIds) ? seatIds[0] : seatIds;
+    const lag = Math.max(0, Number(lagMs) || 0);
+    const decideAt = tapAt + lag;
+    const i = seatIndex(id);
+    if (i < 0 || !book[dateId]) return { ok: false, reason: 'none', lost: [id], reasons: { [id]: 'none' } };
+    const k = heldIndex(dateId, id);
+    if (k >= 0) return { ok: true, reason: 'mine', seats: [id], seatId: id, holdUntil: held[k].holdUntil };
+    const r = judge(dateId, i, tapAt, lag);
+    if (!r.ok) return { ok: false, reason: r.reason, lost: [id], reasons: { [id]: r.reason } };
+    return hold(dateId, id, decideAt);
+  },
+
+  /** 자동배정: zoneIds(조각 id 하나나 배열) 안에서 결정되는 때(tapAt + lagMs)에 남은 자리 가운데 좋은 자리 하나를 잡아요.
+   *  그사이 다 나가면 실패해요. → tryGrab 과 같은 모양(실패 reason 'none' = 남은 자리 없음) */
+  autoAssign(dateId, zoneIds, tapAt, lagMs = 0) {
+    need();
+    const ids = Array.isArray(zoneIds) ? zoneIds : [zoneIds];
+    const b = book[dateId];
+    const decideAt = tapAt + Math.max(0, Number(lagMs) || 0);
+    if (!b) return { ok: false, reason: 'none', lost: [], reasons: {} };
+    let best = -1;
+    let bestKey = -Infinity;
+    for (const zid of ids) {
+      const z = zoneById(zid);
+      if (!z) continue;
+      for (let i = z.first; i < z.first + z.count; i++) {
+        if (soldNow(b, i, decideAt)) continue;
+        const key = SEATS[i].want + grabRng.range(0, 0.04);
+        if (key > bestKey) {
+          bestKey = key;
+          best = i;
+        }
+      }
+    }
+    if (best < 0) return { ok: false, reason: 'none', lost: [], reasons: {} };
+    return hold(dateId, SEATS[best].id, decideAt);
+  },
+
+  /** 보장(구역 화면에 처음 들어갈 때): 그 날짜에 진짜 남은 자리(지금도, 조금 전 지도에도 비어 있고 한동안 안 팔리는 자리)가
+   *  min 개보다 적으면 팔린 자리 몇 개를 '풀린 표'로 풀어요(조금 전부터 풀려 있던 것처럼). → 새로 푼 자리 수 */
+  ensureLeft(dateId, t, { min = 14, before = 10000, keep = [45000, 80000] } = {}) {
+    need();
+    return guardFill(dateId, ZONES, t, min, before, keep);
+  },
+
+  /** 보장(좌석 화면에 처음 들어갈 때): 그 구역(조각 id 들)에 진짜 남은 자리가 min 개보다 적으면 풀린 표로 채워요. */
+  ensureFree(dateId, zoneIds, t, { min = 4, before = 10000, keep = [25000, 45000] } = {}) {
+    need();
+    const zs = (Array.isArray(zoneIds) ? zoneIds : [zoneIds]).map(zoneById).filter(Boolean);
+    return guardFill(dateId, zs, t, min, before, keep);
+  },
+
+  /** 진짜 남은 자리 수: t 때도, t − before 때도 비어 있고 keepMs 동안 안 팔리는 자리(zoneIds 를 안 주면 그 날짜 전체). */
+  realLeft(dateId, t, { zoneIds = null, before = 10000, keepMs = 15000 } = {}) {
+    need();
+    const zs = zoneIds ? (Array.isArray(zoneIds) ? zoneIds : [zoneIds]).map(zoneById).filter(Boolean) : ZONES;
+    const b = book[dateId];
+    if (!b) return 0;
+    let n = 0;
+    for (const z of zs) for (let i = z.first; i < z.first + z.count; i++) if (steadyFree(dateId, b, i, t, before, keepMs)) n++;
+    return n;
+  },
+
+  /** 잡은 자리를 놓아요. 놓은 자리는 곧(0.3~4초) 다른 사람이 가져가요. */
+  release(dateId, seatId, t) {
+    need();
+    const k = heldIndex(dateId, seatId);
+    if (k < 0) return false;
+    held.splice(k, 1);
+    const b = book[dateId];
+    const i = seatIndex(seatId);
+    if (b && i >= 0) {
+      b.rel[i] = t;
+      b.back[i] = t + releaseRng.range(300, 4000);
+    }
+    return true;
+  },
+
+  /** 잡은 자리를 모두 놓아요(결제 실패·시간 초과·대기열로 밀림). */
+  releaseAll(t) {
+    for (const h of [...held]) sim.release(h.dateId, h.seatId, t);
+  },
+
+  /** 내가 잡은 좌석(복사본): [{ dateId, seatId, at, holdUntil }] — 1인 1매라 많아야 하나 */
+  get held() {
+    return held.map((h) => ({ ...h }));
+  },
+
+  /** 잡은 좌석(없으면 null). */
+  get mine() {
+    return held.length ? { ...held[0] } : null;
+  },
+
+  /** 그 날짜가 다 팔리는 시각 ms(다 안 팔리면 Infinity). 풀린 표는 빼고 처음 다 팔린 때예요. */
+  sellOutAt(dateId) {
+    need();
+    return fullAt[dateId] ?? Infinity;
+  },
+};
+
+/** 예매율 0~1(sim.soldShare 와 같아요). */
+export function soldShare(t) {
+  return sim.soldShare(t);
+}
+
+export default sim;

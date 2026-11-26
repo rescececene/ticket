@@ -1,0 +1,492 @@
+/* 날짜·회차(.screen-date)와 보안문자(.screen-captcha) — 실제 예매 화면 캡처 ②·③ 치수 그대로.
+   공통 부품(.notice · .pill · .chip · .round · .btn · .input · .dots)은 base.css 모양을 쓰고, 여기서는 자리·크기만 맞춰요. */
+
+/* ── 날짜·회차 ──────────────────────────────────────────── */
+.screen.screen-date {
+  gap: 0;
+  padding: 0 0 calc(24px + env(safe-area-inset-bottom));
+  background: #ffffff;
+}
+
+/* 어두운 사진 띠(넘어가는 그림 넷 · 점 넷 · 공연 이름 · 장소) */
+.screen-date .dt-hero {
+  position: relative;
+  flex: none;
+  height: 136px;
+  overflow: hidden;
+  background: #1a1023;
+  color: #ffffff;
+  isolation: isolate;
+}
+
+.screen-date .dt-track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  width: 500%;
+  height: 100%;
+  animation: dt-slide 20s infinite;
+}
+
+.screen-date .dt-slide {
+  flex: 0 0 20%;
+  height: 100%;
+}
+
+/* 멤버 사진 대신 어두운 보라 그래픽(흐린 무대 사진 느낌) */
+.screen-date .dt-slide-0 {
+  background:
+    radial-gradient(44% 78% at 76% 28%, rgba(170, 112, 246, 0.5), rgba(170, 112, 246, 0) 70%),
+    radial-gradient(34% 62% at 18% 82%, rgba(214, 92, 160, 0.3), rgba(214, 92, 160, 0) 70%),
+    radial-gradient(22% 40% at 46% 6%, rgba(255, 226, 255, 0.16), rgba(255, 226, 255, 0) 70%),
+    linear-gradient(120deg, #1d1029 0%, #2c1742 48%, #150c21 100%);
+}
+
+.screen-date .dt-slide-1 {
+  background:
+    radial-gradient(circle at 14% 34%, rgba(255, 186, 232, 0.3) 0 9px, rgba(255, 186, 232, 0) 24px),
+    radial-gradient(circle at 31% 66%, rgba(196, 150, 255, 0.26) 0 13px, rgba(196, 150, 255, 0) 32px),
+    radial-gradient(circle at 57% 26%, rgba(255, 204, 240, 0.2) 0 8px, rgba(255, 204, 240, 0) 22px),
+    radial-gradient(circle at 79% 60%, rgba(168, 128, 255, 0.28) 0 15px, rgba(168, 128, 255, 0) 38px),
+    radial-gradient(circle at 92% 20%, rgba(255, 160, 210, 0.22) 0 7px, rgba(255, 160, 210, 0) 20px),
+    radial-gradient(62% 92% at 50% 120%, rgba(118, 60, 178, 0.42), rgba(118, 60, 178, 0) 70%),
+    linear-gradient(160deg, #1a1026 0%, #251439 55%, #120a1c 100%);
+}
+
+.screen-date .dt-slide-2 {
+  background:
+    radial-gradient(14% 120% at 30% 0%, rgba(206, 168, 255, 0.2), rgba(206, 168, 255, 0) 70%),
+    radial-gradient(14% 120% at 52% 0%, rgba(206, 168, 255, 0.24), rgba(206, 168, 255, 0) 70%),
+    radial-gradient(14% 120% at 74% 0%, rgba(206, 168, 255, 0.18), rgba(206, 168, 255, 0) 70%),
+    radial-gradient(56% 84% at 50% 0%, rgba(146, 88, 226, 0.4), rgba(146, 88, 226, 0) 72%),
+    linear-gradient(180deg, #24133a 0%, #140b20 100%);
+}
+
+.screen-date .dt-slide-3 {
+  background:
+    radial-gradient(50% 90% at 28% 40%, rgba(138, 70, 198, 0.46), rgba(138, 70, 198, 0) 70%),
+    radial-gradient(40% 70% at 86% 80%, rgba(90, 62, 188, 0.38), rgba(90, 62, 188, 0) 70%),
+    radial-gradient(18% 34% at 64% 22%, rgba(255, 196, 236, 0.16), rgba(255, 196, 236, 0) 70%),
+    linear-gradient(100deg, #170c22 0%, #2a1640 60%, #1b0f2a 100%);
+}
+
+/* 글자가 잘 보이게 위아래로 어둡게 */
+.screen-date .dt-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(8, 4, 14, 0.22) 0%, rgba(8, 4, 14, 0.38) 55%, rgba(8, 4, 14, 0.5) 100%);
+  pointer-events: none;
+}
+
+/* 점 넷: ●─○─○─○ */
+.screen-date .dt-dots {
+  position: absolute;
+  z-index: 1;
+  top: 25px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+}
+
+.screen-date .dt-dots i {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border: 1.2px solid rgba(255, 255, 255, 0.92);
+  border-radius: 50%;
+  animation: dt-dot 20s infinite;
+}
+
+.screen-date .dt-dots i + i::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  width: 7px;
+  height: 1px;
+  margin-top: -0.5px;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.screen-date .dt-dots i:nth-child(1) {
+  animation-delay: 0s;
+}
+
+.screen-date .dt-dots i:nth-child(2) {
+  animation-delay: 5s;
+}
+
+.screen-date .dt-dots i:nth-child(3) {
+  animation-delay: 10s;
+}
+
+.screen-date .dt-dots i:nth-child(4) {
+  animation-delay: 15s;
+}
+
+.screen-date .dt-title,
+.screen-date .dt-venue {
+  position: absolute;
+  z-index: 1;
+  left: 17px;
+  right: 17px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.screen-date .dt-title {
+  top: 54px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 24px;
+  letter-spacing: -0.02em;
+}
+
+.screen-date .dt-venue {
+  top: 82px;
+  color: rgba(255, 255, 255, 0.66);
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: -0.02em;
+}
+
+@keyframes dt-slide {
+  0%,
+  21% {
+    transform: translateX(0);
+  }
+  25%,
+  46% {
+    transform: translateX(-20%);
+  }
+  50%,
+  71% {
+    transform: translateX(-40%);
+  }
+  75%,
+  96% {
+    transform: translateX(-60%);
+  }
+  100% {
+    transform: translateX(-80%);
+  }
+}
+
+@keyframes dt-dot {
+  0%,
+  23% {
+    background: rgba(255, 255, 255, 0.95);
+  }
+  25%,
+  100% {
+    background: transparent;
+  }
+}
+
+/* 달력 */
+.screen-date .dt-cal {
+  padding: 29px 8px 9px;
+  background: #ffffff;
+}
+
+.screen-date .dt-month {
+  height: 34px;
+  color: #111111;
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 34px;
+  letter-spacing: 0;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-date .dt-week,
+.screen-date .dt-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.screen-date .dt-week {
+  margin-top: 9px;
+  color: #555555;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.screen-date .dt-days {
+  grid-auto-rows: 44px;
+  margin-top: 4px;
+}
+
+.screen-date .dt-day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-4, #c4c4c4);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 일요일: 못 고르는 날은 옅은 빨강 */
+.screen-date .dt-day.is-sun {
+  color: #e4c3c6;
+}
+
+.screen-date .dt-num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+/* 고를 수 있는 날(19 · 20 · 21): 검정(조금 굵게), 일요일은 빨강 */
+.screen-date button.dt-day {
+  color: #111111;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.screen-date button.dt-day.is-sun {
+  color: var(--red, #e8344e);
+}
+
+/* 고른 날: 보라 동그라미 */
+.screen-date button.dt-day[aria-pressed="true"] .dt-num {
+  background: var(--purple, #7e38e4);
+  color: #ffffff;
+}
+
+/* 아직 안 살아난 달력(렉): 고를 수 있는 날도 회색 */
+.screen-date .dt-days.is-loading button.dt-day {
+  color: var(--text-4, #c4c4c4);
+  font-weight: 400;
+  cursor: default;
+}
+
+.screen-date .dt-days.is-loading button.dt-day.is-sun {
+  color: #e4c3c6;
+}
+
+/* 회색 안내 띠: 아이콘은 왼쪽 8px 에 맞춰요 */
+.screen-date .dt-notice {
+  gap: 2px;
+  padding: 7px 12px 4px 8px;
+  border-top: 1px solid #e2e2e2;
+  color: #6e6e6e;
+}
+
+.screen-date .dt-notice .notice-line {
+  gap: 5px;
+  line-height: 18px;
+}
+
+.screen-date .dt-notice .ic-play-circle {
+  color: #8c8c8c;
+}
+
+.screen-date .dt-notice .ic-dot {
+  color: #b6b6b6;
+}
+
+/* 회차 줄 "1회" + [선택 >] */
+.screen-date .dt-rounds {
+  background: #ffffff;
+}
+
+.screen-date .dt-round {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 47px;
+  margin: 0 7px;
+  padding: 0 5px 0 10px;
+  border-bottom: 1px solid #d6d6d6;
+}
+
+.screen-date .dt-round + .dt-round {
+  border-top: 0;
+}
+
+.screen-date .dt-round-name {
+  color: #4a4a4a;
+  font-size: 17px;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+.screen-date .dt-round .pill {
+  min-width: 86px;
+}
+
+.screen-date .dt-round.is-wait {
+  justify-content: center;
+}
+
+.screen-date .dt-spin {
+  width: 20px;
+  height: 20px;
+  border-width: 2px;
+}
+
+.screen-date .dt-rounds:not(:empty)::after {
+  content: "";
+  display: block;
+  height: 10px;
+  background: #f7f7f7;
+}
+
+/* ── 보안문자 ───────────────────────────────────────────── */
+.screen.screen-captcha {
+  gap: 0;
+  padding: 0 0 calc(24px + env(safe-area-inset-bottom));
+  background: #ffffff;
+}
+
+.screen-captcha .cp {
+  position: relative;
+  padding-top: 31px;
+}
+
+.screen-captcha .cp-back {
+  position: absolute;
+  top: 19px;
+  left: 19px;
+}
+
+.screen-captcha .cp-head {
+  text-align: center;
+}
+
+.screen-captcha .cp-head .chip {
+  height: 25px;
+  vertical-align: top;
+}
+
+.screen-captcha .cp-title {
+  margin-top: 4px;
+  color: var(--periwinkle, #5d68c9);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+  letter-spacing: -0.03em;
+}
+
+/* 옅은 무늬 틀 + 남색 그림 + 오른쪽 ↻ · 소리 */
+.screen-captcha .cp-box {
+  position: relative;
+  width: 246px;
+  height: 116px;
+  margin: 8px auto 0;
+  border: 1px solid #e1e1e1;
+  background: #f2f2f2;
+}
+
+.screen-captcha .cp-canvas {
+  display: block;
+  width: 244px;
+  height: 114px;
+}
+
+.screen-captcha .cp-refresh,
+.screen-captcha .cp-sound {
+  position: absolute;
+  left: 204px;
+  width: 37px;
+  height: 37px;
+}
+
+.screen-captcha .cp-refresh {
+  top: 5px;
+}
+
+.screen-captcha .cp-sound {
+  top: 45px;
+}
+
+.screen-captcha .cp-refresh > svg,
+.screen-captcha .cp-sound > svg {
+  width: 21px;
+  height: 21px;
+}
+
+/* 입력칸 · 틀린 안내 · [입력완료] */
+.screen-captcha .cp-form {
+  position: relative;
+  width: 246px;
+  margin: 9px auto 0;
+}
+
+.screen-captcha .cp-input {
+  display: block;
+  height: 30px;
+  min-height: 0;
+  padding: 0 8px;
+  border-color: #d4d4d4;
+  font-size: 16px; /* 16px 아래면 아이폰이 화면을 확대해요 */
+  letter-spacing: 0.02em;
+}
+
+.screen-captcha .cp-input::placeholder {
+  color: #ababab;
+  font-size: 10.5px;
+  letter-spacing: -0.02em;
+}
+
+.screen-captcha .cp-msg {
+  position: absolute;
+  top: 31px;
+  left: 1px;
+  right: 0;
+  color: var(--red, #e8344e);
+  font-size: 11.5px;
+  line-height: 17px;
+  letter-spacing: -0.02em;
+}
+
+.screen-captcha .cp-ok {
+  height: 35px;
+  min-height: 35px;
+  margin-top: 18px;
+  border-radius: 0;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+
+/* 점 목록 두 줄(진한 회색) */
+.screen-captcha .dots {
+  margin-top: 12px;
+  padding: 0 20px 0 33px;
+  font-size: 11.5px;
+  line-height: 15px;
+}
+
+.screen-captcha .dots > li::before {
+  top: 6.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-date .dt-track,
+  .screen-date .dt-dots i {
+    animation: none;
+  }
+
+  .screen-date .dt-dots i:first-child {
+    background: rgba(255, 255, 255, 0.95);
+  }
+}

@@ -1,0 +1,226 @@
+/* 대기열(queue) — .screen-queue 아래로만 써요.
+   실제 앱 대기 화면(설계서 ★★★ 4번 새 캡처) 치수 그대로예요. 390px 폭 기준:
+   흰 바탕 · 왼쪽 여백 20px · 큰 두 줄 제목(17px 검정 / 17px 보라) · 회색 공연 이름(13px, 두 줄까지)
+   → 흰 카드(모서리 16px, 아주 옅은 그림자): 나의 대기순서 14px · 아주 큰 숫자 58px · 굵은 보라 막대 28px · 옅은 줄 ·
+     현재 대기인원 / 예매율 ⓘ(좌우 정렬) → 회색 점 목록 두 줄. */
+
+.screen-queue {
+  --q-purple: #853ae1; /* 막대·둘째 줄 보라 */
+  --q-track: #f2f2f2; /* 막대 회색 바탕 */
+  gap: 0;
+  padding: 16px var(--gutter) calc(var(--sp-8) + env(safe-area-inset-bottom));
+  background: #ffffff;
+}
+
+/* ── 위 두 줄 제목 + 공연 이름 ── */
+.screen-queue .q-head .head-title,
+.screen-queue .q-head .head-accent {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 26px;
+  letter-spacing: -0.03em;
+}
+
+.screen-queue .q-head .head-title {
+  color: #000000;
+}
+
+.screen-queue .q-head .head-accent {
+  color: var(--q-purple);
+}
+
+.screen-queue .q-head .head-desc {
+  display: -webkit-box;
+  margin-top: 6px;
+  overflow: hidden;
+  color: #666666;
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: -0.02em;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* ── 흰 카드 ── */
+.screen-queue .q-card {
+  margin-top: 20px;
+  padding: 24px 20px 20px;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.03), 0 2px 12px rgba(0, 0, 0, 0.06);
+  text-align: center;
+}
+
+.screen-queue .q-label {
+  color: #111111;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+  letter-spacing: -0.02em;
+}
+
+/* 아주 큰 숫자 — 늘 진한 검정이에요(렉 장치의 '확인 중' 깜빡임으로 흐려지지 않게 id 두 개로 덮어써요) */
+.screen-queue .q-num {
+  margin-top: 4px;
+  color: #000000;
+  font-size: 58px;
+  font-weight: 800;
+  line-height: 64px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+#app #screen .q-num,
+#app.cx-q-check #screen .q-num {
+  opacity: 1;
+  transition: none;
+}
+
+/* 굵은 막대: 회색 바탕 위에 보라가 왼쪽부터 차요(찬 정도 = 1 − 지금 순번 ÷ 처음 순번, 최소 2%) */
+.screen-queue .q-bar {
+  position: relative;
+  height: 28px;
+  margin-top: 14px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--q-track);
+}
+
+.screen-queue .q-fill {
+  display: block;
+  width: 2%;
+  min-width: 28px; /* 처음엔 동그란 점처럼 보여요 */
+  max-width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--q-purple);
+  transition: width 0.6s var(--ease);
+}
+
+/* 옅은 줄 + 이름 … 굵은 값 두 줄 */
+.screen-queue .q-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #eeeeee;
+}
+
+.screen-queue .q-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: -0.02em;
+  text-align: left;
+}
+
+.screen-queue .q-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #777777;
+}
+
+.screen-queue .q-val {
+  color: #000000;
+  font-weight: 700;
+}
+
+/* 동그라미 물음표(보이는 크기 16px, 누르는 칸은 넉넉하게) + 작은 말풍선 */
+.screen-queue .q-help-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.screen-queue .q-help {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #b8b8b8;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #9a9a9a;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.screen-queue .q-help::after {
+  content: "";
+  position: absolute;
+  inset: -14px;
+}
+
+.screen-queue .q-help.is-on {
+  border-color: #8a8a8a;
+  color: #555555;
+}
+
+.screen-queue .q-tip {
+  position: absolute;
+  top: calc(100% + 9px);
+  left: -14px;
+  z-index: 5;
+  display: block;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: #333333;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 17px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.screen-queue .q-tip[hidden] {
+  display: none;
+}
+
+.screen-queue .q-tip::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 17px;
+  border-right: 5px solid transparent;
+  border-bottom: 5px solid #333333;
+  border-left: 5px solid transparent;
+}
+
+/* ── 카드 아래 회색 점 목록 ── */
+.screen-queue .q-dots {
+  margin-top: 18px;
+  padding: 0 2px;
+}
+
+@media (max-width: 359px) {
+  .screen-queue .q-num {
+    font-size: 50px;
+    line-height: 58px;
+  }
+
+  .screen-queue .q-tip {
+    white-space: normal;
+    width: 200px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-queue .q-fill {
+    transition: none;
+  }
+}

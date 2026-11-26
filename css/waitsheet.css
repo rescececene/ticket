@@ -1,0 +1,294 @@
+/* 오픈 전 '예매 대기' 시트 + 체크 칸(js/screens/waitsheet.js · agree.js 가 스스로 붙여요) — 이름은 ws- 로 시작해요.
+   실제 캡처 치수(390px 폭 기준): 시트는 옅은 회색(공연 상세 바탕과 같은 #f0f1f3) 위 흰 상자, 위 모서리 둥글게.
+   z-index: 검은 띠(40)·아래 [예매하기] 띠(20) 위, 진입 화면 덮개(45)·가운데 창·로딩(50)·토스트(60) 아래 → 42 */
+
+.ws-root {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  z-index: 42;
+  width: 100%;
+  max-width: var(--phone, 430px);
+  transform: translateX(-50%);
+  overflow: hidden;
+  font-family: var(--font, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif);
+}
+
+.ws-root[hidden] {
+  display: none;
+}
+
+.ws-root[data-state="closed"] {
+  pointer-events: none;
+}
+
+/* 뒤쪽 공연 상세를 어둡게 */
+.ws-back {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.58);
+  opacity: 0;
+  transition: opacity 0.24s ease;
+  touch-action: none;
+}
+
+.ws-root[data-state="open"] .ws-back {
+  opacity: 1;
+}
+
+/* 아래에서 올라오는 시트 */
+.ws-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-radius: 16px 16px 0 0;
+  background: var(--bg-gray, #f0f1f3);
+  color: #111111;
+  outline: none;
+  transform: translateY(100%);
+  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ws-root[data-state="open"] .ws-sheet {
+  transform: none;
+}
+
+.ws-root[data-state="closed"] .ws-sheet {
+  transition-duration: 0.2s;
+  transition-timing-function: ease-in;
+}
+
+/* 제목 줄: "예매 대기" + 오른쪽 위 X */
+.ws-head {
+  position: relative;
+  padding-right: 40px;
+}
+
+.ws-title {
+  margin: 0;
+  color: #111111;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+  letter-spacing: -0.04em;
+}
+
+.ws-x {
+  position: absolute;
+  top: -8px;
+  right: -11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #1c1c1e;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ws-x > svg {
+  width: 24px;
+  height: 24px;
+}
+
+.ws-x:active {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+/* 시작 시각 · 남은 시간 두 줄 */
+.ws-when,
+.ws-left {
+  margin: 0;
+  color: #1c1c1e;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 19px;
+  letter-spacing: -0.05em;
+  word-break: keep-all;
+}
+
+.ws-count {
+  color: #1e7bf0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+/* 흰 상자 안 글머리표 */
+.ws-box {
+  margin: 10px 0 0;
+  padding: 12px 14px 12px 26px;
+  border-radius: 8px;
+  background: #ffffff;
+  list-style: none;
+}
+
+.ws-box > li {
+  position: relative;
+  color: #333333;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: -0.03em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.ws-box > li + li {
+  margin-top: 4px;
+}
+
+.ws-box > li::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: -12px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #333333;
+}
+
+/* 맨 아래 넓은 "티켓 예매하기" */
+.ws-foot {
+  position: relative;
+  margin-top: 15px;
+}
+
+.ws-book {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--purple, #7e38e4);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ws-book:active {
+  filter: brightness(0.9);
+}
+
+.ws-book:disabled {
+  background: #d6d7da;
+  color: #a2a3a7;
+  filter: none;
+  cursor: default;
+}
+
+/* "필수 항목에 동의해주세요." — 단추 바로 위에 잠깐 */
+.ws-snack {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  z-index: 1;
+  max-width: 100%;
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: var(--r-s, 8px);
+  background: rgba(34, 34, 36, 0.9);
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 0.16s;
+  pointer-events: none;
+}
+
+.ws-snack.is-on {
+  opacity: 1;
+}
+
+/* ── 체크 칸(공연 상세 아래쪽) ─────────────────────────── */
+.ws-agree {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 2px 0;
+  color: #666666;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  letter-spacing: -0.03em;
+  text-align: left;
+  word-break: keep-all;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 진짜 체크 칸은 파란 상자 자리에 투명하게 겹쳐요(눌러도·키보드로도 돼요) */
+.ws-agree-input {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ws-agree-box {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid #c4c4c4;
+  border-radius: 4px;
+  background: #ffffff;
+  color: transparent;
+}
+
+.ws-agree-box > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ws-agree-input:checked + .ws-agree-box {
+  border-color: #1e7bf0;
+  background: #1e7bf0;
+  color: #ffffff;
+}
+
+.ws-agree-input:focus-visible + .ws-agree-box {
+  outline: 2px solid #1e7bf0;
+  outline-offset: 2px;
+}
+
+/* 움직임 줄이기: 올라오고 내려가는 움직임 없이 바로(뒤쪽만 살짝 어두워져요) */
+@media (prefers-reduced-motion: reduce) {
+  .ws-sheet,
+  .ws-root[data-state="closed"] .ws-sheet {
+    transition: none;
+  }
+  .ws-back {
+    transition-duration: 0.12s;
+  }
+  .ws-snack {
+    transition: none;
+  }
+}

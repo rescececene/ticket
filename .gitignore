@@ -1,0 +1,8 @@
+# 공개 저장소에 올리지 않는 것 — 설계서(옛 이름 포함)·시험·작업 찌꺼기
+docs/
+tests/
+*.log
+__pycache__/
+.wrangler/
+node_modules/
+.playwright*/

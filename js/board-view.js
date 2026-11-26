@@ -1,0 +1,589 @@
+// 순위 칸 화면 — 결과 화면 안에 '오늘 · 전체' 순위표를 그려요.
+// 서버와 주고받기(기록 보내기 · 이름 보내기 · 다시 불러오기)는 js/board.js 몫이고, 여기는 그리기와 이름 입력만 해요.
+// css/board.css 는 이 모듈이 처음 불릴 때 스스로 한 번만 붙여요(index.html 을 안 고쳐도 돼요).
+//
+// 쓰는 법(결과 화면에서 동적 import — 못 불러오면 순위 칸을 숨겨요):
+//   const { mountBoard } = await import('../board-view.js');
+//   const view = mountBoard(el, data, opts);
+//   el    순위 칸을 넣을 요소. 그 안 맨 끝에 <section class="bd"> 하나를 그려요(흰 카드 모양은 board.css 가 줘요.
+//         el 이 이미 .rs-card 면 카드 모양을 겹치지 않아요).
+//   data  서버 답 그대로 — POST /run/finish · /run/nick 답(saved:false 거절 답 포함), 또는 GET /board 답.
+//         Promise 를 넘기면 기다리는 동안 '불러오고 있어요'를 보여 줘요.
+//         null · 오류 · 순위 목록이 없는 답이면 "순위를 불러오지 못했어요" + [다시 시도] 만 보여 줘요.
+//   opts  ok      이번 판 성공 true · 실패 false (없으면 data 의 today.rank 로 짐작해요)
+//         nick    지금 내 이름(data 에 nick 이 없을 때 써요)
+//         mySeat  이번 판 좌석 — 글('VIP F4구역 1열 2번') 또는 {grade, zone, row, num}(board.resultFromState(s).seat 그대로).
+//                 내 줄이 목록에 안 보일 때 아래 '내 기록' 줄에 써요
+//         onNick  (nick) => Promise<새 서버 답 | true | false>   [이름 바꾸기] → [저장]. 없으면 [이름 바꾸기]를 안 보여 줘요.
+//                 새 서버 답이면 그걸로 다시 그려요. true(또는 아무것도 안 돌려줌)면 내 줄 이름만 바꿔요.
+//                 false · null · 오류 · {saved:false} 면 입력칸을 그대로 두고 "이름을 바꾸지 못했어요"를 보여 줘요.
+//         onRetry () => Promise<새 서버 답 | null>   [다시 시도]. 없으면 버튼 없이 글만 보여 줘요.
+//         tab     처음 탭 'today'(기본) | 'all'
+//         rows    접힌 상태에서 보일 줄 수(기본 10). 나머지는 [○명 더 보기]
+//   돌려줌 { el, update(data), destroy() }  — update 에도 Promise 를 넘길 수 있어요.
+//   board.js 와 붙이는 예:
+//     const data = board.finishRun(board.resultFromState(session));   // Promise<순위 data | null>
+//     mountBoard(slot, data, { ok, mySeat: seat, onNick: board.sendNick, onRetry: board.refreshBoard });
+// 시험 계약(data-test): board · board-head · board-note · board-tab(data-tab="today|all") · board-row(data-me="1|0", data-rank) ·
+//   board-pin · board-rename · board-nick-input · board-nick-save · board-nick-cancel · board-nick-hint · board-more ·
+//   board-empty · board-msg · board-loading · board-error · board-retry
+
+const ROWS_SHOWN = 10;
+const ROWS_MAX = 100;
+const NICK_MAX = 10;
+const NICK_OK = /^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9 _]+$/u; // 서버와 같은 규칙(한글·영문·숫자·공백·_)
+const HINT = '한글·영문·숫자 10자까지';
+// 이번 판 기록이 서버에 안 남은 이유(board.js 의 why). 'done'(이미 보낸 판 — 새로고침)은 남은 거라 빠져요.
+const NOT_RECORDED = new Set(['nosid', 'device', 'expired', 'fast', 'notsaved']);
+
+/* ───────── 자기 CSS 한 번만 붙이기 ───────── */
+let cssReady = null;
+function ensureCss() {
+  if (cssReady) return cssReady;
+  cssReady = new Promise((resolve) => {
+    try {
+      const has = [...document.querySelectorAll('link[rel~="stylesheet"]')].some((l) => /(?:^|\/)css\/board\.css(?:[?#]|$)/.test(l.getAttribute('href') || ''));
+      if (has) return resolve();
+      const here = new URL(import.meta.url);
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = new URL(`../css/board.css${here.search}`, here).href; // ?v= 가 붙어 불렸으면 CSS 에도 같은 ?v=
+      link.setAttribute('data-board-css', '');
+      const done = () => resolve();
+      link.addEventListener('load', done, { once: true });
+      link.addEventListener('error', done, { once: true });
+      setTimeout(done, 2000); // 늦어도 2초 뒤엔 보여 줘요
+      document.head.append(link);
+    } catch {
+      resolve();
+    }
+  });
+  return cssReady;
+}
+if (typeof document !== 'undefined') ensureCss(); // import 되자마자 받기 시작해요(서버 답을 기다리는 동안 같이)
+
+/* ───────── 작은 도구 ───────── */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : String(v));
+    }
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false || kid === '') continue;
+    el.append(kid instanceof Node ? kid : String(kid));
+  }
+  return el;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function num(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
+  return null;
+}
+
+const n0 = (v) => Math.round(Number(v) || 0).toLocaleString('ko-KR');
+
+/** 걸린 시간 글 — 결과 화면(resultcard.js 의 dur)과 같은 모양: 41.3초 · 1분 05.3초 */
+function dur(ms) {
+  // 0.1초로 먼저 반올림해야 59.95초가 '60.0초'·'1분 60.0초'로 안 나와요
+  const tenths = Math.round(Math.max(0, Number(ms) || 0) / 100);
+  if (tenths < 600) return `${(tenths / 10).toFixed(1)}초`;
+  const m = Math.floor(tenths / 600);
+  const rest = (tenths - m * 600) / 10;
+  return `${m}분 ${rest < 10 ? '0' : ''}${rest.toFixed(1)}초`;
+}
+
+function seatText(seat) {
+  if (!seat) return '';
+  if (typeof seat === 'string') return seat.trim();
+  if (typeof seat !== 'object') return '';
+  if (typeof seat.label === 'string' && seat.label.trim()) return seat.label.trim();
+  const out = [];
+  if (seat.grade) out.push(String(seat.grade));
+  if (seat.zone) out.push(/구역$/.test(String(seat.zone)) ? String(seat.zone) : `${seat.zone}구역`);
+  if (num(seat.row) != null) out.push(`${num(seat.row)}열`);
+  if (num(seat.num) != null) out.push(`${num(seat.num)}번`);
+  return out.join(' ');
+}
+
+function nickText(v) {
+  return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 20) : '';
+}
+
+/* ───────── 서버 답 → 그리기 좋은 모양 ───────── */
+function rowsOf(list) {
+  if (!Array.isArray(list)) return [];
+  let prevMs = null;
+  let prevRank = 0;
+  return list
+    .filter((r) => r && typeof r === 'object')
+    .slice(0, ROWS_MAX)
+    .map((r, i) => {
+      const ms = num(r.total_ms ?? r.totalMs);
+      let rank = num(r.rank);
+      if (rank == null) rank = ms != null && ms === prevMs ? prevRank : i + 1;
+      prevMs = ms;
+      prevRank = rank;
+      return { rank, nick: nickText(r.nick), ms, seat: seatText(r.seat), me: r.me === true };
+    });
+}
+
+function meOf(m) {
+  if (!m || typeof m !== 'object') return null;
+  const rank = num(m.rank ?? m.rank_all);
+  const ms = num(m.total_ms ?? m.totalMs);
+  return rank != null && ms != null ? { rank, ms } : null;
+}
+
+/** finish · nick 답: {saved, why, total_ms, nick, nickChanged, today:{rank, of, tries, okCount}, best, top:{today, all}}
+ *  GET /board 답: {today:{tries, okCount, of, top, me}, all:{of, top, me}} — 둘 다 받아요. 목록이 하나도 없으면 null. */
+function normalize(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d) || d.error) return null;
+  const t = d.today && typeof d.today === 'object' ? d.today : {};
+  const a = d.all && typeof d.all === 'object' ? d.all : {};
+  const top = d.top && typeof d.top === 'object' ? d.top : {};
+  const listToday = Array.isArray(t.top) ? t.top : Array.isArray(top.today) ? top.today : null;
+  const listAll = Array.isArray(a.top) ? a.top : Array.isArray(top.all) ? top.all : null;
+  if (!listToday && !listAll) return null;
+  const best = d.best && typeof d.best === 'object' ? d.best : null;
+  const okCount = num(t.okCount) ?? num(t.of);
+  return {
+    saved: typeof d.saved === 'boolean' ? d.saved : null,
+    why: typeof d.why === 'string' ? d.why : '',
+    ok: typeof d.ok === 'boolean' ? d.ok : null,
+    totalMs: num(d.total_ms ?? d.totalMs),
+    nick: nickText(d.nick),
+    today: {
+      rank: num(t.rank),
+      of: num(t.of) ?? okCount,
+      okCount,
+      tries: num(t.tries),
+      rows: rowsOf(listToday),
+      me: meOf(t.me),
+    },
+    all: {
+      of: num(a.of) ?? (best ? num(best.of) : null),
+      rows: rowsOf(listAll),
+      me: meOf(a.me) || meOf(best),
+    },
+  };
+}
+
+/* ───────── 화면 ───────── */
+export function mountBoard(el, data, opts = {}) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const shown = Number.isInteger(o.rows) && o.rows > 0 ? o.rows : ROWS_SHOWN;
+  const st = {
+    phase: 'loading', // loading · ready · error
+    d: null,
+    tab: o.tab === 'all' ? 'all' : 'today',
+    open: false, // [더 보기] 펼침
+    edit: null, // { value, err, busy }
+    msg: '',
+    nick: nickText(o.nick),
+  };
+  let alive = true;
+  let token = 0;
+
+  const root = h('section', { class: 'bd', 'data-test': 'board', 'aria-label': '순위' });
+  root.style.visibility = 'hidden'; // 모양(CSS)이 오기 전 맨 글자가 번쩍이지 않게
+  ensureCss().then(() => {
+    root.style.visibility = '';
+  });
+  if (el) {
+    for (const old of el.querySelectorAll(':scope > .bd')) old.remove();
+    el.append(root);
+  }
+
+  /* 상태 */
+  const okOf = (d) => (typeof o.ok === 'boolean' ? o.ok : typeof d.ok === 'boolean' ? d.ok : d.today.rank != null ? true : null);
+  // 이번 판 기록이 안 남았어도 이름은 바꿀 수 있어요(board.js 가 이 기기에 저장 → 다음 판부터 그 이름)
+  const canRename = () => typeof o.onNick === 'function' && !!st.d;
+  // [이름 바꾸기]는 '오늘' 탭에만 둬요. 서버는 그 판 + 같은 기기의 오늘 기록 이름만 바꿔서,
+  // '전체' 탭의 다른 날 최고 기록 줄은 바꿔도 옛 이름 그대로라 헷갈려요.
+  const renameHere = () => st.tab === 'today' && canRename();
+
+  function set(next, minWait = 0) {
+    const my = ++token;
+    st.edit = null;
+    if (next && typeof next.then === 'function') {
+      st.phase = 'loading';
+      draw();
+      Promise.all([Promise.resolve(next).catch(() => null), sleep(minWait)]).then(([v]) => {
+        if (alive && my === token) accept(v);
+      });
+      return;
+    }
+    accept(next);
+  }
+
+  function accept(v) {
+    const d = normalize(v);
+    st.d = d;
+    st.phase = d ? 'ready' : 'error';
+    if (d && d.nick) st.nick = d.nick;
+    draw();
+  }
+
+  /* 맨 위 한 줄 */
+  function headline(d) {
+    const t = d.today;
+    const okN = t.okCount ?? t.of ?? 0;
+    const triesTxt = t.tries != null ? ` / 도전 ${n0(t.tries)}번` : '';
+    const ok = okOf(d);
+    if (ok === false) return { parts: ['이번엔 실패', `오늘 성공 ${n0(okN)}명${triesTxt}`] };
+    const mine = t.rank != null && d.totalMs != null ? { rank: t.rank, ms: d.totalMs } : t.me;
+    if (mine) return { parts: [`오늘 ${n0(Math.max(t.of ?? okN, mine.rank))}명 중 ${n0(mine.rank)}등`, dur(mine.ms)] };
+    const note = d.saved === false && NOT_RECORDED.has(d.why) ? '이번 기록은 순위에 남지 않았어요.' : '';
+    return { parts: [`오늘 성공 ${n0(okN)}명${triesTxt}`], note };
+  }
+
+  /* 내 줄이 목록에 안 보일 때 아래에 붙이는 줄 */
+  function pinFor(d, all, view) {
+    if (view.some((r) => r.me)) return null;
+    const cap = st.tab === 'all' ? '내 최고 기록' : '내 기록';
+    const hidden = all.find((r) => r.me);
+    if (hidden) return { ...hidden, cap };
+    if (st.tab === 'today') {
+      if (okOf(d) !== false && d.today.rank != null && d.totalMs != null) {
+        return { rank: d.today.rank, nick: st.nick, ms: d.totalMs, seat: seatText(o.mySeat), me: true, cap };
+      }
+      if (d.today.me) return { rank: d.today.me.rank, nick: st.nick, ms: d.today.me.ms, seat: '', me: true, cap };
+    } else if (d.all.me) {
+      return { rank: d.all.me.rank, nick: st.nick, ms: d.all.me.ms, seat: '', me: true, cap };
+    }
+    // 순위에 기록이 없어도 이름은 바꿀 수 있게(다음 판부터 그 이름으로 남아요)
+    if (renameHere() && st.nick) return { rank: null, nick: st.nick, ms: null, seat: '', me: true, cap: '내 이름', bare: true };
+    return null;
+  }
+
+  function rowEl(r) {
+    const editing = r.me && st.edit && renameHere();
+    const li = h('li', {
+      class: `bd-row${r.me ? ' is-me' : ''}${editing ? ' is-edit' : ''}${r.ms == null ? ' no-time' : ''}${r.bare ? ' is-bare' : ''}`,
+      'data-test': 'board-row',
+      'data-me': r.me ? '1' : '0',
+      'data-rank': r.rank != null ? String(r.rank) : '',
+    });
+    const rankTxt = r.rank != null ? n0(r.rank) : r.bare ? '나' : '–';
+    li.append(h('span', { class: `bd-rank${rankTxt.length >= 4 ? ' is-wide' : ''}`, 'aria-label': r.rank != null ? `${r.rank}등` : r.bare ? '나' : '순위 없음' }, rankTxt));
+    if (editing) {
+      li.append(editor());
+      return li;
+    }
+    li.append(h('span', { class: 'bd-name' }, h('span', { class: 'bd-nick' }, r.nick || '익명')));
+    // '나' 표시는 등수 아래에 둬요(이름 칸을 좁히지 않게)
+    if (r.me && !r.bare) li.append(h('span', { class: 'bd-me' }, '나'));
+    if (r.ms != null) li.append(h('span', { class: 'bd-time' }, dur(r.ms)));
+    if (r.seat) li.append(h('span', { class: 'bd-seat' }, r.seat));
+    if (r.me && renameHere()) {
+      li.append(h('button', { type: 'button', class: 'bd-btn bd-rename', 'data-test': 'board-rename', onclick: startEdit }, '이름 바꾸기'));
+    }
+    return li;
+  }
+
+  function editor() {
+    const e = st.edit;
+    const input = h('input', {
+      class: 'bd-input',
+      type: 'text',
+      'data-test': 'board-nick-input',
+      maxlength: String(NICK_MAX),
+      autocomplete: 'off',
+      autocapitalize: 'off',
+      autocorrect: 'off',
+      spellcheck: 'false',
+      enterkeyhint: 'done',
+      'aria-label': '순위표에 보일 이름',
+      'aria-describedby': 'bd-hint',
+      placeholder: '이름',
+      disabled: e.busy,
+    });
+    input.value = e.value;
+    const hint = h('span', { class: `bd-hint${e.err ? ' is-err' : ''}`, id: 'bd-hint', 'data-test': 'board-nick-hint', 'aria-live': 'polite' }, e.err || HINT);
+    input.addEventListener('input', () => {
+      e.value = input.value;
+      if (e.err) {
+        e.err = '';
+        hint.textContent = HINT;
+        hint.classList.remove('is-err');
+      }
+    });
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.isComposing && ev.keyCode !== 229) {
+        ev.preventDefault();
+        save();
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        cancel();
+      }
+    });
+    return h(
+      'div',
+      { class: 'bd-edit' },
+      input,
+      h(
+        'div',
+        { class: 'bd-edit-foot' },
+        hint,
+        h(
+          'span',
+          { class: 'bd-edit-btns' },
+          h('button', { type: 'button', class: 'bd-btn', 'data-test': 'board-nick-cancel', onclick: cancel, disabled: e.busy }, '취소'),
+          h('button', { type: 'button', class: 'bd-btn is-dark', 'data-test': 'board-nick-save', onclick: save, disabled: e.busy }, e.busy ? '저장 중' : '저장'),
+        ),
+      ),
+    );
+  }
+
+  function build() {
+    if (st.phase === 'loading') {
+      return [
+        h(
+          'div',
+          { class: 'bd-state', 'data-test': 'board-loading', role: 'status' },
+          h('span', { class: 'bd-spin', 'aria-hidden': 'true' }),
+          h('span', { class: 'bd-state-sub' }, '순위를 불러오고 있어요'),
+        ),
+      ];
+    }
+    if (st.phase === 'error') {
+      return [
+        h(
+          'div',
+          { class: 'bd-state', 'data-test': 'board-error', role: 'alert' },
+          h('p', { class: 'bd-state-text' }, '순위를 불러오지 못했어요'),
+          typeof o.onRetry === 'function' ? h('button', { type: 'button', class: 'bd-btn bd-retry', 'data-test': 'board-retry', onclick: retry }, '다시 시도') : null,
+        ),
+      ];
+    }
+    const d = st.d;
+    const hl = headline(d);
+    const head = h('h2', { class: 'bd-head', 'data-test': 'board-head' });
+    hl.parts.forEach((p, i) => {
+      if (i) head.append(' · '); // 점 앞에서는 줄이 안 바뀌고, 점 뒤에서만 바뀌어요
+      head.append(h('span', { class: 'bd-head-part' }, p));
+    });
+
+    const tabs = h(
+      'div',
+      { class: 'bd-tabs', role: 'tablist', 'aria-label': '순위 기간' },
+      [
+        ['today', '오늘'],
+        ['all', '전체'],
+      ].map(([k, label]) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            role: 'tab',
+            class: 'bd-tab',
+            id: `bd-tab-${k}`,
+            'data-test': 'board-tab',
+            'data-tab': k,
+            'aria-selected': String(st.tab === k),
+            'aria-controls': 'bd-panel',
+            tabindex: st.tab === k ? '0' : '-1',
+            onclick: () => pickTab(k),
+            onkeydown: tabKeys,
+          },
+          label,
+        ),
+      ),
+    );
+
+    const all = st.tab === 'today' ? d.today.rows : d.all.rows;
+    const view = st.open ? all : all.slice(0, shown);
+    const panel = h('div', { class: 'bd-panel', id: 'bd-panel', role: 'tabpanel', 'aria-labelledby': `bd-tab-${st.tab}` });
+    if (all.length) {
+      panel.append(h('ol', { class: 'bd-list' }, view.map(rowEl)));
+    } else {
+      panel.append(h('p', { class: 'bd-empty', 'data-test': 'board-empty' }, st.tab === 'today' ? '아직 오늘 성공한 사람이 없어요.' : '아직 성공한 사람이 없어요.'));
+    }
+    if (all.length > shown) {
+      panel.append(
+        h(
+          'button',
+          { type: 'button', class: 'bd-more', 'data-test': 'board-more', 'aria-expanded': String(st.open), onclick: toggleMore },
+          st.open ? '접기' : `${n0(all.length - view.length)}명 더 보기`,
+        ),
+      );
+    }
+    const pin = pinFor(d, all, view);
+    if (pin) {
+      panel.append(h('div', { class: 'bd-pin', 'data-test': 'board-pin' }, h('p', { class: 'bd-pin-cap' }, pin.cap), h('ol', { class: 'bd-list' }, rowEl(pin))));
+    }
+
+    return [
+      head,
+      hl.note ? h('p', { class: 'bd-note', 'data-test': 'board-note' }, hl.note) : null,
+      tabs,
+      panel,
+      st.msg ? h('p', { class: 'bd-msg', 'data-test': 'board-msg', role: 'status' }, st.msg) : null,
+    ].filter(Boolean);
+  }
+
+  function draw(focus = null) {
+    if (!alive) return;
+    const act = document.activeElement;
+    const keepTab = focus === 'tab' || (act && root.contains(act) && act.getAttribute('data-test') === 'board-tab');
+    root.replaceChildren(...build());
+    if (keepTab) {
+      const t = root.querySelector(`[data-test="board-tab"][data-tab="${st.tab}"]`);
+      if (t) t.focus({ preventScroll: true });
+    }
+    if (st.edit && !st.edit.busy) {
+      const inp = root.querySelector('[data-test="board-nick-input"]');
+      if (inp && focus === 'input') {
+        inp.focus({ preventScroll: true });
+        try {
+          inp.select();
+        } catch {
+          /* 괜찮아요 */
+        }
+      } else if (inp && focus === 'input-keep') {
+        inp.focus({ preventScroll: true });
+      }
+    }
+    if (focus === 'rename') {
+      const b = root.querySelector('[data-test="board-rename"]');
+      if (b) b.focus({ preventScroll: true });
+    }
+  }
+
+  /* 하는 일 */
+  function pickTab(k) {
+    if (st.tab === k) return;
+    st.tab = k;
+    st.open = false;
+    st.edit = null;
+    st.msg = '';
+    draw('tab');
+  }
+
+  function tabKeys(ev) {
+    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight' || ev.key === 'Home' || ev.key === 'End') {
+      ev.preventDefault();
+      const k = ev.key === 'Home' ? 'today' : ev.key === 'End' ? 'all' : st.tab === 'today' ? 'all' : 'today';
+      pickTab(k);
+    }
+  }
+
+  function toggleMore() {
+    st.open = !st.open;
+    st.edit = null;
+    draw();
+    const b = root.querySelector('[data-test="board-more"]');
+    if (b) {
+      b.focus({ preventScroll: true });
+      if (!st.open && typeof b.scrollIntoView === 'function') b.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function startEdit() {
+    if (!canRename()) return;
+    st.edit = { value: st.nick || '', err: '', busy: false };
+    st.msg = '';
+    draw('input');
+  }
+
+  function cancel() {
+    if (!st.edit || st.edit.busy) return;
+    st.edit = null;
+    draw('rename');
+  }
+
+  function patchNick(nick) {
+    for (const list of [st.d.today.rows, st.d.all.rows]) for (const r of list) if (r.me) r.nick = nick;
+    st.d.nick = nick;
+  }
+
+  async function save() {
+    const e = st.edit;
+    if (!e || e.busy) return;
+    const raw = String(e.value || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+    const err = !raw ? '이름을 입력해 주세요.' : [...raw].length > NICK_MAX ? '10자까지 쓸 수 있어요.' : !NICK_OK.test(raw) ? '한글·영문·숫자만 쓸 수 있어요.' : '';
+    if (err) {
+      e.err = err;
+      draw('input-keep');
+      return;
+    }
+    if (raw === st.nick) {
+      st.edit = null;
+      draw('rename');
+      return;
+    }
+    e.value = raw;
+    e.busy = true;
+    draw();
+    const my = token;
+    let res;
+    try {
+      res = await o.onNick(raw);
+    } catch {
+      res = false;
+    }
+    if (!alive || my !== token || st.edit !== e) return; // 그사이 새 답으로 다시 그렸으면 그대로 둬요
+    const isObj = !!res && typeof res === 'object';
+    // 이번 판 기록이 없어 이 기기에만 저장됨(board.js why 'notsaved') — 순위표 줄은 그대로, 다음 판부터 이 이름
+    const localOnly = isObj && res.saved === false && res.why === 'notsaved';
+    const failed = res === false || res === null || (isObj && res.saved === false && !localOnly);
+    if (failed) {
+      e.busy = false;
+      e.err = '이름을 바꾸지 못했어요. 다시 해 주세요.';
+      draw('input-keep');
+      return;
+    }
+    const sent = isObj ? nickText(res.nick) : '';
+    const finalNick = sent || raw;
+    if (isObj && !localOnly) {
+      const nd = normalize(res);
+      if (nd) st.d = nd;
+    }
+    if (!localOnly) patchNick(finalNick);
+    st.nick = finalNick;
+    st.edit = null;
+    st.msg =
+      finalNick !== raw
+        ? `쓸 수 없는 이름이라 바꿔서 저장했어요. 지금 이름: ${finalNick}`
+        : localOnly
+          ? '이름을 바꿨어요. 다음 판부터 이 이름으로 순위에 남아요.'
+          : '이름을 바꿨어요.';
+    draw('rename');
+  }
+
+  function retry() {
+    if (st.phase !== 'error' || typeof o.onRetry !== 'function') return;
+    let p;
+    try {
+      p = o.onRetry();
+    } catch {
+      p = null;
+    }
+    st.msg = '';
+    set(Promise.resolve(p), 450); // 잠깐이라도 '불러오고 있어요'를 보여 줘요(눌렀는데 아무 일 없는 것처럼 안 보이게)
+  }
+
+  set(data);
+
+  return {
+    el: root,
+    update(next) {
+      if (alive) set(next);
+    },
+    destroy() {
+      alive = false;
+      token++;
+      root.remove();
+    },
+  };
+}
+
+export default mountBoard;

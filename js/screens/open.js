@@ -1,0 +1,409 @@
+// 오픈 대기 = 공연 상세 화면(사용자가 보낸 실제 앱 화면 구조 그대로).
+//   위 큰 그림(멤버 사진 대신 보라 수채 그림 + 공연 이름, 왼쪽 위 ←, 오른쪽 위 ↻)
+//   → 탭 공연 정보 · 가격 정보 · 유의사항(가격 정보: 공식 배치도 · 가격표 · 휠체어 안내)
+//   → 맨 아래 고정 [예매하기]. 시계·카운트다운·안내 줄은 없어요(실제 앱처럼).
+//
+// 시험 계약
+//   [data-test="book"]   예매하기. 열리기 전엔 .is-off + aria-disabled="true"(회색이지만 눌리고, 누르면 '예매 오픈 전입니다.')
+//   [data-test="reload"] 그림 위 오른쪽 ↻. 'openStuck' 이면 이걸 눌러야 열려요(정각 뒤에 누른 ↻ 만 풀려요).
+//   [data-test="detail-back"] 그림 위 왼쪽 ← (연습 그만하기 — 공연 상세에는 위 띠 '나가기'가 없어요)
+//   탭 [data-test="tab-info" | "tab-price" | "tab-notice"]
+//   '예매 대기' 시트(설계서 ★★★ 8번, js/screens/waitsheet.js): [data-test="wait-sheet"] · "티켓 예매하기" [data-test="wait-book"](꺼짐 disabled, 켜짐 .is-ready) · X [data-test="wait-close"]
+//   아래 띠 체크 칸 [data-test="agree"](js/screens/agree.js, 처음부터 체크 — 풀면 '필수 항목에 동의해주세요.'). 붙이는 법은 docs/waitsheet-notes.md
+// 하는 일
+//   정각 + chaos.reactionDelay('unlock') 에 단추가 살아나요(chaos.roll('openStuck') 이면 ↻ 전까지 회색).
+//   누르면 → sim.joinQueue → session.ticket → ① 이동 화면 → ② 불러오기 화면(entry.js, 설계서 ★★★ 5번)
+//     → 대기 시간(처음 앞 사람 수 ÷ 초당 빠지는 수)이 3초 이하면 'date', 아니면 'queue'. 렉 기록('unlock'·'stuck')은 chaos 가 적어요.
+//     ①② 렉: chaos.reactionDelay('entryStall')(① 막대 멈칫) · ('entryLoad')(② 더 걸림). ①②에 머문 시간은 순번을 안 바꿔요.
+//   대기 순번용 늦음(설계서 ★★★ 2번) = 내 반응 + min(0.3초, 0.15 × 단추가 늦게 열린 시간) + 통신 0~0.1초
+//     - 내 반응(reactMs): 내 단추가 살아난 뒤 처음 누르기까지. 렉으로 첫 터치가 무시돼도 처음 누른 때로 쳐요.
+//     - 단추가 늦게 열린 시간(btnLateMs): 공식 오픈 시각 → 내 단추가 살아난 때('새로고침해야 열림'도 여기에 들어가요).
+//       다른 사람들도 비슷하게 겪어서 일부(15%, 많아야 0.3초)만 쳐요.
+//     - 하얀 화면·로딩·단추가 늦게 먹힌 시간은 누른 뒤의 일이라 넣지 않아요.
+//   남기는 것: session.openInfo = { btnLateMs, reactMs, netMs } (결과 화면 '버튼 늦게 열림'·'내 반응'),
+//     session.log.open = { lateMs(= 내 반응), reactMs, btnLateMs, netMs, rankLateMs, lagMs }.
+//   보장: 내 반응이 0.35초 안이면(설계서 ★★★ 0번) joinQueue(…, { guard: true }) — 들어갈 때 남은 자리가 있게 순번을 묶어요(sim.js).
+//
+// 다른 화면도 쓰는 것: export function bloom(svg, opts) — 보라 수채 그림(SVG). 처음 화면·대기열 아래 띠가 같이 써요.
+
+import { runEntryTransition, entryDurations, clearEntry } from './entry.js';
+import { mountWaitSheet } from './waitsheet.js';
+import { makeAgree } from './agree.js';
+
+// ── 보라 수채 그림 ────────────────────────────────────────────
+let artNo = 0;
+
+/** 보라 수채 그림(SVG 하나). 바깥 파일 없이 SVG 필터로만 그려요.
+ *  svg: ctx.svg. shade: 'both'(위아래 어둡게, 공연 상세 큰 그림) | 'bottom' | 'none'. */
+export function bloom(svg, { shade = 'both' } = {}) {
+  const id = `bloom${++artNo}`;
+  const W = 390;
+  const H = 236;
+  const root = svg('svg', { class: 'bloom', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true', focusable: 'false' });
+  const stops = (list) => list.map(([o, c, a]) => svg('stop', { offset: o, 'stop-color': c, 'stop-opacity': a }));
+  const defs = svg(
+    'defs',
+    // 물감 가장자리가 들쭉날쭉하게
+    svg(
+      'filter',
+      { id: `${id}-wc`, x: '-25%', y: '-25%', width: '150%', height: '150%', 'color-interpolation-filters': 'sRGB' },
+      svg('feTurbulence', { type: 'fractalNoise', baseFrequency: '0.012 0.019', numOctaves: '4', seed: '17', result: 'n' }),
+      svg('feDisplacementMap', { in: 'SourceGraphic', in2: 'n', scale: '46', xChannelSelector: 'R', yChannelSelector: 'G', result: 'd' }),
+      svg('feGaussianBlur', { in: 'd', stdDeviation: '0.9' }),
+    ),
+    svg('filter', { id: `${id}-wc2`, x: '-25%', y: '-25%', width: '150%', height: '150%', 'color-interpolation-filters': 'sRGB' },
+      svg('feTurbulence', { type: 'fractalNoise', baseFrequency: '0.02 0.028', numOctaves: '3', seed: '4', result: 'n' }),
+      svg('feDisplacementMap', { in: 'SourceGraphic', in2: 'n', scale: '30', xChannelSelector: 'G', yChannelSelector: 'R', result: 'd' }),
+      svg('feGaussianBlur', { in: 'd', stdDeviation: '0.6' }),
+    ),
+    // 번진 바탕
+    svg('filter', { id: `${id}-soft`, x: '-40%', y: '-40%', width: '180%', height: '180%' }, svg('feGaussianBlur', { stdDeviation: '20' })),
+    // 종이 결
+    svg(
+      'filter',
+      { id: `${id}-grain`, x: '0', y: '0', width: '100%', height: '100%', 'color-interpolation-filters': 'sRGB' },
+      svg('feTurbulence', { type: 'fractalNoise', baseFrequency: '0.8', numOctaves: '2', seed: '9', stitchTiles: 'stitch', result: 'g' }),
+      svg('feColorMatrix', { in: 'g', type: 'matrix', values: '0 0 0 0 0.40  0 0 0 0 0.34  0 0 0 0 0.74  0 0 0 0.55 -0.16' }),
+    ),
+    svg('linearGradient', { id: `${id}-top`, x1: '0', y1: '0', x2: '0', y2: '1' }, stops([['0', '#121214', '1'], ['0.16', '#121214', '0.55'], ['0.38', '#121214', '0']])),
+    svg('linearGradient', { id: `${id}-bot`, x1: '0', y1: '0', x2: '0', y2: '1' }, stops([['0.62', '#000', '0'], ['0.86', '#000', '0.55'], ['1', '#000', '0.96']])),
+  );
+  root.append(
+    defs,
+    svg('rect', { width: W, height: H, fill: '#cfc7f1' }),
+    // 넓게 번진 색(흰 기운 · 보라 기운)
+    svg(
+      'g',
+      { filter: `url(#${id}-soft)` },
+      svg('ellipse', { cx: 40, cy: 150, rx: 120, ry: 110, fill: '#f3f0fd' }),
+      svg('ellipse', { cx: 360, cy: 70, rx: 120, ry: 75, fill: '#f1eefc' }),
+      svg('ellipse', { cx: 205, cy: 140, rx: 150, ry: 85, fill: '#9384e4' }),
+      svg('ellipse', { cx: 372, cy: 190, rx: 70, ry: 80, fill: '#d9d3f6' }),
+    ),
+    // 물감 자국(가장자리가 조금 진해요)
+    svg(
+      'g',
+      { filter: `url(#${id}-wc)` },
+      svg('ellipse', { cx: 196, cy: 136, rx: 132, ry: 74, fill: '#8a7ae0', 'fill-opacity': '0.78' }),
+      svg('ellipse', { cx: 196, cy: 136, rx: 132, ry: 74, fill: 'none', stroke: '#6b58cc', 'stroke-width': '2.2', 'stroke-opacity': '0.32' }),
+      svg('ellipse', { cx: 300, cy: 112, rx: 70, ry: 60, fill: '#a99def', 'fill-opacity': '0.7' }),
+      svg('ellipse', { cx: 120, cy: 186, rx: 92, ry: 42, fill: '#7564d6', 'fill-opacity': '0.5' }),
+    ),
+    svg(
+      'g',
+      { filter: `url(#${id}-wc2)` },
+      svg('ellipse', { cx: 34, cy: 118, rx: 64, ry: 96, fill: '#fbfaff', 'fill-opacity': '0.72' }),
+      svg('ellipse', { cx: 372, cy: 52, rx: 74, ry: 46, fill: '#ffffff', 'fill-opacity': '0.6' }),
+      svg('ellipse', { cx: 382, cy: 158, rx: 40, ry: 60, fill: '#ece8fb', 'fill-opacity': '0.7' }),
+      svg('ellipse', { cx: 236, cy: 104, rx: 56, ry: 34, fill: '#7b68da', 'fill-opacity': '0.42' }),
+    ),
+    svg('rect', { width: W, height: H, filter: `url(#${id}-grain)` }),
+  );
+  if (shade === 'both') root.append(svg('rect', { width: W, height: H, fill: `url(#${id}-top)` }));
+  if (shade === 'both' || shade === 'bottom') root.append(svg('rect', { width: W, height: H, fill: `url(#${id}-bot)` }));
+  return root;
+}
+
+/** 그림 위 공연 이름(가운데). */
+export function posterTitle(h, show) {
+  const m = /^(.*?)\s*(\[.+\])\s*(.*)$/.exec(show.title || '');
+  const top = m ? m[1] : '';
+  const name = m ? m[2] : show.title;
+  const tail = m ? m[3] : '';
+  return h('div', { class: 'poster-title' }, top && h('p', { class: 'poster-sub' }, top), h('p', { class: 'poster-name' }, name), tail && h('p', { class: 'poster-sub' }, tail));
+}
+
+// ── 아이콘(그림 위 흰 선 아이콘) ───────────────────────────────
+function lineIcon(svg, kind) {
+  const s = svg('svg', { viewBox: '0 0 24 24', width: '24', height: '24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false' });
+  if (kind === 'back') s.append(svg('path', { d: 'M20 12H4.5M10.5 5.5 4 12l6.5 6.5' }));
+  else s.append(svg('path', { d: 'M19.2 12.6a7.3 7.3 0 1 1-2.1-5.3' }), svg('path', { d: 'M19.6 4.6v4.2h-4.2' }));
+  return s;
+}
+
+// ── 공식 좌석 배치도(가격 정보 탭) ─────────────────────────────
+// 그림은 hall.drawHall(구역 고르기 화면과 같은 공식 배치도)을 그대로 써요. 여기서는 누를 수 없게 하고, 공식 그림처럼
+// 왼쪽 아래 범례(VIP석 · 일반석 · 휠체어석)를 더하고, 흰 카드 전체(공식 그림 좌표 34~816 × 6~748)가 보이게 넓혀요.
+const MAP_BOX = '34 6 782 742';
+const LEGEND = Object.freeze([
+  ['vip', 'VIP석', '#ad78d7'],
+  ['general', '일반석', '#7580cc'],
+  ['wheel', '휠체어석', '#a8efd4'],
+]);
+
+function priceMap(svg, hall) {
+  let map = null;
+  try {
+    map = typeof hall.drawHall === 'function' ? hall.drawHall(svg, { label: '좌석 배치도' }).el : null;
+  } catch (err) {
+    console.warn('[open] 배치도를 그리지 못했어요', err);
+    map = null;
+  }
+  if (!map) map = svg('svg', {});
+  map.setAttribute('viewBox', MAP_BOX);
+  map.setAttribute('class', 'dt-map');
+  map.setAttribute('role', 'img');
+  map.setAttribute('aria-label', '좌석 배치도: 무대 앞 플로어 VIP석 F1~F4, 양옆 1층 B·D 구역과 2층 A·E 구역, 뒤쪽 C 구역');
+  // 공연 상세의 배치도는 보기만 해요(구역 고르기 화면의 단추 표시를 떼요)
+  for (const g of map.querySelectorAll('[data-test="zone"]')) {
+    g.removeAttribute('data-test');
+    g.removeAttribute('role');
+    g.removeAttribute('tabindex');
+    g.removeAttribute('aria-label');
+    g.setAttribute('pointer-events', 'none');
+  }
+  const colors = hall.MAP_COLORS || {};
+  LEGEND.forEach(([grade, label, color], i) => {
+    const y = 643.5 + i * 34;
+    map.append(svg('circle', { cx: 70.5, cy: y, r: 9.5, fill: colors[grade] || color }), svg('text', { x: 91, y: y + 6.8, class: 'm-legend' }, label));
+  });
+  return map;
+}
+
+// ── 화면 ─────────────────────────────────────────────────────
+const DEFAULT_TAB = 1; // 가격 정보(사용자가 보낸 화면 그대로)
+
+// 대기 순번용 늦음(설계서 ★★★ 2번)
+const BTN_SHARE = 0.15; // 단추가 늦게 열린 시간 가운데 내 늦음으로 치는 몫
+const BTN_CAP_MS = 300; // 그 몫의 최대
+const NET_MAX_MS = 100; // 통신 0~0.1초
+// 내 반응이 이 안이면 보장(들어갈 때 남은 자리가 있게). '0.35초 안'(설계서 ★★★ 0번)에 단추가 화면에 그려지기까지 한 장(약 16ms)과
+// 터치가 들어오는 시간을 조금(30ms) 봐줘요(0.35초에 딱 맞춰 누른 사람이 재는 오차로 빠지지 않게).
+const GUARD_REACT_MS = 380;
+// 대기 시간이 이 안이면 대기 화면 없이 바로 날짜 화면(설계서 ★★★ 5번 ③)
+const SKIP_QUEUE_MS = 3000;
+
+function dots(ymd) {
+  return String(ymd || '').replace(/-/g, '.');
+}
+
+export default {
+  mount(el, ctx, data) {
+    const { h, svg, chaos, clock } = ctx;
+    const s = ctx.session;
+    const show = ctx.show;
+    const fromRefresh = !!(data && data.reason === 'refresh');
+
+    // 서버가 실제로 여는 때(기기 시계 정각보다 늦어요) · '새로고침해야 열리는' 렉
+    const unlockAt = s.openAt + Math.max(0, Number(chaos.reactionDelay('unlock')) || 0);
+    let stuck = !fromRefresh && !!chaos.roll('openStuck');
+    let openedAt = null; // 단추가 살아난 때
+    let pressed = false;
+    let reloading = false;
+
+    // ── 위 큰 그림 ──
+    const back = h('button', { type: 'button', class: 'dt-icon dt-back', 'data-test': 'detail-back', 'aria-label': '뒤로' }, lineIcon(svg, 'back'));
+    const reload = h('button', { type: 'button', class: 'dt-icon dt-reload', 'data-test': 'reload', 'aria-label': '새로고침' }, lineIcon(svg, 'refresh'));
+    const hero = h('div', { class: 'dt-hero' }, bloom(svg), posterTitle(h, show), back, reload);
+
+    // ── 탭 ──
+    const TABS = [
+      ['info', '공연 정보'],
+      ['price', '가격 정보'],
+      ['notice', '유의사항'],
+    ];
+    const tabBtns = TABS.map(([id, label]) => h('button', { type: 'button', role: 'tab', id: `dt-tab-${id}`, 'aria-controls': `dt-panel-${id}`, 'data-test': `tab-${id}` }, label));
+    const tabs = h('div', { class: 'tabs dt-tabs', role: 'tablist' }, tabBtns);
+
+    const first = show.dates[0];
+    const last = show.dates[show.dates.length - 1];
+    const period = `${dots(first.ymd)} (${first.day}) ~ ${dots(last.ymd)} (${last.day})`;
+    const infoRows = [
+      ['공연명', show.title],
+      ['공연기간', period],
+      ['공연장소', show.venue],
+      ['공연시간', show.time || '미정'],
+      ['예매제한', '1인 1매'],
+    ];
+    const panelInfo = h(
+      'section',
+      { class: 'dt-panel', id: 'dt-panel-info', role: 'tabpanel', 'aria-labelledby': 'dt-tab-info' },
+      h('dl', { class: 'dt-card dt-info' }, infoRows.map(([k, v]) => h('div', { class: 'dt-info-row' }, h('dt', k), h('dd', v)))),
+    );
+
+    const won = (n) => `₩${ctx.fmt.num(n)}`;
+    const ptable = h(
+      'table',
+      { class: 'ptable dt-ptable' },
+      h('colgroup', h('col', { class: 'c1' }), h('col'), h('col', { class: 'c3' })),
+      h('thead', h('tr', h('th', { scope: 'col' }, '구성'), h('th', { 'aria-hidden': 'true' }), h('th', { scope: 'col' }, '가격'))),
+      h(
+        'tbody',
+        h('tr', h('td', 'VIP'), h('td'), h('td', { class: 'won' }, won(ctx.grades.vip.price))),
+        h('tr', h('td', '일반'), h('td'), h('td', { class: 'won' }, won(ctx.grades.general.price))),
+      ),
+    );
+    const panelPrice = h(
+      'section',
+      { class: 'dt-panel', id: 'dt-panel-price', role: 'tabpanel', 'aria-labelledby': 'dt-tab-price' },
+      h('div', { class: 'dt-card dt-mapcard' }, priceMap(svg, ctx.hall)),
+      h('div', { class: 'dt-card dt-pricecard' }, ptable, h('p', { class: 'dt-pnote' }, '※ 휠체어석 등급별 가격도 일반 좌석과 동일합니다.')),
+    );
+
+    const notices = [
+      '본 공연은 1인 1매까지 예매 가능합니다.',
+      '예매대기가 불가한 상품입니다.',
+      '본 공연은 잔여석 안내서비스를 제공하지 않습니다.',
+      '휠체어석 등급별 가격도 일반 좌석과 동일합니다.',
+      '공연 시간 및 예매 오픈 일시는 추후 공지됩니다.',
+    ];
+    const panelNotice = h(
+      'section',
+      { class: 'dt-panel', id: 'dt-panel-notice', role: 'tabpanel', 'aria-labelledby': 'dt-tab-notice' },
+      h('div', { class: 'dt-card dt-notice' }, h('h3', '예매 유의사항'), h('ul', notices.map((t) => h('li', t)))),
+    );
+    const panels = [panelInfo, panelPrice, panelNotice];
+
+    const selectTab = (i) => {
+      tabBtns.forEach((b, k) => {
+        b.setAttribute('aria-selected', String(k === i));
+        b.tabIndex = k === i ? 0 : -1;
+      });
+      panels.forEach((p, k) => (p.hidden = k !== i));
+    };
+    selectTab(DEFAULT_TAB);
+
+    // ── 맨 아래 고정 [예매하기] ──
+    const book = h('button', { type: 'button', class: 'btn purple dt-book is-off', 'data-test': 'book', 'aria-disabled': 'true' }, '예매하기');
+    const snack = h('p', { class: 'dt-snack', role: 'status', 'aria-live': 'polite' });
+    const agree = makeAgree({ checked: true }); // 설계서 ★★★ 8번: 처음부터 체크
+    const dock = h('div', { class: 'dock dt-dock' }, snack, agree.el, book);
+
+    const page = h('div', { class: 'dt' }, hero, tabs, h('div', { class: 'dt-body' }, panels));
+    el.append(page, dock);
+
+    // 설계서 ★★★ 8번: 공연 상세가 뜨면 '예매 대기' 시트가 처음부터 떠 있어요(오픈 전일 때만). 붙이는 법은 docs/waitsheet-notes.md
+    const sheet = mountWaitSheet(el, {
+      openAt: s.openAt,
+      clock,
+      signal: ctx.signal,
+      tap: ctx.tap, // 시트 단추도 렉 있는 누름(chaos.js 가 '먹통'으로 봐요)
+      isAgreed: agree.isAgreed,
+      onTap: (info) => press(info),
+      open: clock.now() < s.openAt,
+    });
+
+    // ── 동작 ──
+    tabBtns.forEach((b, i) => ctx.on(b, 'click', () => selectTab(i)));
+
+    // 위 띠 '나가기'와 같아요(그만할지 묻기)
+    const quit = () => {
+      if (typeof ctx.quit === 'function') ctx.quit();
+      else document.getElementById('bar-quit')?.click();
+    };
+    ctx.on(back, 'click', quit);
+
+    // 렉 기록('정각 버튼 지연'·'새로고침해야 열림')은 chaos 가 이 화면을 떠날 때 적어요.
+    const openBook = (t) => {
+      openedAt = t;
+      book.classList.remove('is-off');
+      book.setAttribute('aria-disabled', 'false');
+      sheet.setReady(true); // 시트 "티켓 예매하기"도 같은 때 살아나요('새로고침해야 열림'이면 ↻ 뒤 같이)
+    };
+    const tryUnlock = (t) => {
+      if (openedAt == null && !reloading && !stuck && t >= unlockAt) openBook(t);
+    };
+    tryUnlock(clock.now());
+    ctx.frame(tryUnlock);
+
+    let snackTimer = 0;
+    const say = (msg) => {
+      snack.textContent = msg;
+      snack.classList.add('is-on');
+      clearTimeout(snackTimer);
+      snackTimer = setTimeout(() => snack.classList.remove('is-on'), 1600);
+    };
+    ctx.signal.addEventListener('abort', () => clearTimeout(snackTimer), { once: true });
+
+    // ↻: 화면을 다시 받아요(하얗게 → 다시 그려짐). 서버가 이미 열렸으면 막혀 있던 단추가 풀려요.
+    ctx.on(reload, 'click', async () => {
+      if (reloading || pressed) return;
+      reloading = true;
+      const cover = ctx.loading('');
+      const wait = ctx.rng.range(350, 1000) + Math.max(0, Number(chaos.reactionDelay('refresh')) || 0) * 0.5;
+      await ctx.sleep(wait);
+      cover.close();
+      reloading = false;
+      selectTab(DEFAULT_TAB);
+      window.scrollTo(0, 0);
+      // 정각 뒤에 다시 받은 화면은 제대로 살아나요(서버가 아직이면 서버가 열 때). 정각 전 ↻ 는 그대로예요.
+      const t = clock.now();
+      if (t >= s.openAt) stuck = false;
+      tryUnlock(t);
+      if (t < s.openAt) sheet.open(); // 오픈 전에 다시 받은 화면은 시트가 다시 떠요(오픈 뒤엔 안 떠요)
+    });
+
+    // 단추가 살아난 뒤 처음 누른 때(렉 없이 바로 적어요). 렉으로 첫 터치가 무시되거나 늦게 먹혀도 내 반응은 이때까지예요.
+    // ctx.tap 보다 먼저 달아서(같은 click) 렉이 꺼져 있을 때도 이게 먼저 돌아요.
+    let firstTapAt = null;
+    ctx.on(book, 'click', (ev) => {
+      if (firstTapAt != null || openedAt == null || pressed || reloading || !agree.isAgreed()) return;
+      const at = clock.eventTime(ev);
+      if (at >= openedAt) firstTapAt = at;
+    });
+
+    // 아래 띠 [예매하기]
+    ctx.tap(book, (ev, info) => {
+      if (pressed || reloading) return;
+      const openAtTap = openedAt != null && info.tapAt >= openedAt;
+      if (!openAtTap) {
+        ctx.bump('earlyTaps');
+        if (clock.now() < s.openAt) sheet.open(); // 오픈 전: X 로 닫았던 '예매 대기' 시트가 다시 떠요
+        else say('예매 오픈 전입니다.'); // 정각은 지났는데 아직 회색(늦게 열림·먹통)
+        return;
+      }
+      if (!agree.isAgreed()) {
+        say('필수 항목에 동의해주세요.');
+        return;
+      }
+      const tapAt = firstTapAt != null && firstTapAt <= info.tapAt ? firstTapAt : info.tapAt;
+      press({ ...info, tapAt, source: 'dock' });
+    });
+
+    // 시트 "티켓 예매하기"와 아래 띠 [예매하기]가 같이 쓰는 처리(반응 = 살아난 순간 → 처음 누른 순간)
+    function press(info) {
+      if (pressed || reloading || openedAt == null || !(info.tapAt >= openedAt)) return;
+      pressed = true;
+      book.classList.add('is-wait');
+      // 대기 순번용 늦음 = 내 반응 + min(0.3초, 0.15 × 단추가 늦게 열린 시간) + 통신 0~0.1초(위 설명)
+      const reactMs = Math.round(Math.max(0, info.tapAt - openedAt));
+      const btnLateMs = Math.round(Math.max(0, openedAt - s.openAt));
+      const netMs = Math.round(ctx.rng.range(0, NET_MAX_MS));
+      const rankLateMs = reactMs + Math.min(BTN_CAP_MS, Math.round(BTN_SHARE * btnLateMs)) + netMs;
+      s.openInfo = { btnLateMs, reactMs, netMs };
+      ctx.log({ lateMs: reactMs, reactMs, btnLateMs, netMs, rankLateMs, lagMs: info.lagMs, via: info.source });
+      // 서버가 받은 때는 단추가 반응한 때(firedAt)예요. 반응이 GUARD_REACT_MS 안이면 보장(들어갈 때 남은 자리가 있게).
+      s.ticket = ctx.sim.joinQueue(rankLateMs, info.firedAt, { guard: reactMs <= GUARD_REACT_MS });
+      s.log.queue.rank = s.ticket.rank;
+      goIn();
+    }
+
+    // [예매하기] 뒤: ① 이동 화면 → ② 불러오기 화면 → 대기 3초 이하면 날짜 화면, 아니면 대기 화면(설계서 ★★★ 5번)
+    async function goIn() {
+      const base = entryDurations(() => ctx.rng.next(), false); // 보통: ① 1~3초 · ② 0.5~2초
+      const stallMs = chaos.on ? Math.max(0, Number(chaos.reactionDelay('entryStall')) || 0) : 0;
+      const loadMs = chaos.on ? Math.max(0, Number(chaos.reactionDelay('entryLoad')) || 0) : 0;
+      const dur = { aMs: base.aMs + stallMs, stallAt: stallMs > 0 ? 0.35 + 0.45 * ctx.rng.next() : null, stallMs, bMs: base.bMs + loadMs };
+      let shown = false;
+      try {
+        shown = await runEntryTransition(el, { ...dur, signal: ctx.signal, onQuit: quit });
+      } catch (err) {
+        console.error('[open] 진입 화면을 보여 주다 오류가 났어요', err);
+        shown = true; // 진입 화면이 없어도 예매는 이어 가요
+      }
+      if (!shown || !ctx.alive()) return;
+      // ③ 순번은 누른 순간 정해졌어요. ①②에 머문 사이에도 대기열은 빠져요(그사이 차례가 왔으면 대기 화면 없이).
+      const drain = Math.max(1, Number(ctx.sim.params.drainPerSec) || 1);
+      const skip = (Math.max(0, Number(s.ticket.ahead0) || 0) / drain) * 1000 <= SKIP_QUEUE_MS || ctx.sim.queueAt(s.ticket, clock.now()).done;
+      ctx.log({ skipQueue: skip });
+      const went = await ctx.go(skip ? 'date' : 'queue');
+      // 다른 이동(나가기 등)과 겹쳐 못 갔으면 다시 누를 수 있게
+      if (!went && ctx.alive()) {
+        clearEntry(el);
+        pressed = false;
+        book.classList.remove('is-wait');
+      }
+    }
+  },
+  unmount() {},
+};

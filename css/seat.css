@@ -1,0 +1,404 @@
+/* 등급·구역 고르기(zone) · 좌석 배치도(seat) — .screen-zone / .screen-seat 아래로만 써요.
+   가운데 창(#layer 안)은 .st-pop / .st-alert 이름으로만 꾸며요.
+   색은 base.css 토큰(--seat-free · --seat-sold · --seat-pick · --grade-* · --red · --blue-text …)을 써요. */
+
+/* ── 등급·구역 고르기 ─────────────────────────────────── */
+.screen-zone {
+  padding: 0 0 calc(var(--sp-8) + env(safe-area-inset-bottom));
+  gap: 0;
+  background: #ffffff;
+}
+
+.screen-zone .zn-head {
+  padding: 14px 20px 13px;
+  border-bottom: 8px solid var(--fill);
+}
+
+.screen-zone .zn-title {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.screen-zone .zn-sub {
+  margin-top: 3px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.screen-zone .zn-sec {
+  padding: 16px 20px 0;
+}
+
+.screen-zone .zn-label {
+  margin-bottom: 9px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.screen-zone .zn-grades {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.screen-zone .zn-grade {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 7px;
+  row-gap: 2px;
+  min-height: 62px;
+  padding: 10px 14px;
+  border: 1px solid #e1e1e6;
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--text);
+  text-align: left;
+}
+
+.screen-zone .zn-grade[aria-pressed="true"] {
+  border-color: var(--purple);
+  background: var(--purple-soft);
+  box-shadow: inset 0 0 0 1px var(--purple);
+}
+
+.screen-zone .zn-dot {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.screen-zone .zn-gname {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.screen-zone .zn-gprice {
+  grid-column: 2;
+  color: var(--price);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-zone .zn-mapcard {
+  margin: 14px 12px 0;
+  padding: 8px 4px 12px;
+  border: 1px solid #ececf0;
+  border-radius: var(--r-l);
+  background: #ffffff;
+}
+
+.screen-zone .hall-map {
+  display: block;
+  width: 100%;
+  height: auto;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.screen-zone .hall-zone {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 0.2s;
+}
+
+.screen-zone .hall-zone:focus-visible polygon {
+  stroke: var(--text);
+  stroke-width: 3;
+}
+
+.screen-zone .hall-zone.is-dim {
+  opacity: 0.22;
+}
+
+.screen-zone .zn-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 2px 0 0 14px;
+  padding: 0;
+  list-style: none;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.screen-zone .zn-legend li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.screen-zone .zn-chipwrap {
+  padding: 16px 20px 0;
+}
+
+.screen-zone .zn-chips {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.screen-zone .zn-chip {
+  position: relative;
+  min-height: 44px;
+  padding: 0 4px 0 10px;
+  border: 1px solid #dedee4;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.screen-zone .zn-chip::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  background: var(--c, var(--grade-general));
+}
+
+/* (남은 자리가 0이어도 구역 단추를 회색으로 막지 않아요 — 설계서 ★★★ 3) */
+
+/* ── 좌석 배치도 ───────────────────────────────────────── */
+.screen-seat {
+  padding: 0 0 calc(96px + env(safe-area-inset-bottom));
+  gap: 0;
+  background: #ffffff;
+}
+
+.screen-seat:has(> .dock) {
+  padding-bottom: calc(var(--dock-h, 128px) + 76px);
+}
+
+.screen-seat .st-notice {
+  padding: 15px 16px 12px;
+  color: #111;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.screen-seat .st-notice .st-star {
+  color: var(--red);
+  font-weight: 700;
+}
+
+.screen-seat .st-notice b {
+  color: var(--blue-text);
+  font-weight: 700;
+}
+
+.screen-seat .st-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 16px 18px 0;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.screen-seat .st-grid {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 100%;
+}
+
+.screen-seat .st-row {
+  display: flex;
+  align-items: center;
+  height: 20px;
+}
+
+.screen-seat .st-row.is-gap {
+  margin-top: 14px;
+}
+
+.screen-seat .st-rl {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  flex: none;
+  width: 84px;
+  padding: 0 8px 0 16px;
+  background: #ffffff;
+  color: #999999;
+  font-size: 11px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.screen-seat .st-cells {
+  position: relative;
+  flex: none;
+  height: 20px;
+}
+
+.screen-seat .st-seat {
+  position: absolute;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--seat-free);
+  touch-action: manipulation;
+}
+
+.screen-seat .st-seat.is-sold {
+  background: var(--seat-sold);
+  cursor: default;
+}
+
+/* 아직 안 칠해진 칸(회색 테두리만) */
+.screen-seat .st-seat.is-wait {
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px #e2e2e2;
+}
+
+/* 내가 누른 칸: 진한 색 + 테두리 + 체크 */
+.screen-seat .st-seat[data-mine="1"] {
+  z-index: 1;
+  background: var(--seat-pick);
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 3.5px var(--seat-pick);
+}
+
+.screen-seat .st-seat[data-mine="1"]::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 3px;
+  width: 5px;
+  height: 10px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* 아래 띠(ui.dock): 좌석 정보 + [좌석선택완료] */
+.screen-seat .st-sheet {
+  animation: st-up 0.18s ease-out;
+}
+
+.screen-seat .st-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 2px 0;
+}
+
+.screen-seat .st-seatname {
+  min-width: 0;
+  color: #111;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.screen-seat .st-gp {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+}
+
+.screen-seat .st-gradechip {
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--grade-general);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.screen-seat .st-gradechip[data-grade="vip"] {
+  background: var(--grade-vip);
+}
+
+.screen-seat .st-gradechip[data-grade="wheel"] {
+  background: var(--grade-wheel);
+  color: var(--on-wheel);
+}
+
+.screen-seat .st-price {
+  color: #111;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes st-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* ── 작은 창(잔여좌석 · 좌석가격 · 원하는 좌석이 없다면?) ── */
+.modal.st-pop .st-body {
+  padding: 4px 22px 20px;
+}
+
+.modal.st-pop .st-list {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 9px 16px;
+  margin: 6px 0 0;
+  color: #222;
+  font-size: 15px;
+  text-align: left;
+}
+
+.modal.st-pop .st-list dt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.modal.st-pop .st-list dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.modal.st-pop .st-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--grade-general);
+}
+
+.modal.st-pop .st-dot[data-grade="vip"] {
+  background: var(--grade-vip);
+}
+
+.modal.st-pop .st-dot[data-grade="wheel"] {
+  background: var(--grade-wheel);
+}
+
+.modal.st-pop .st-small {
+  margin-top: 12px;
+  color: #777;
+  font-size: 12px;
+  text-align: left;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-seat .st-sheet {
+    animation: none;
+  }
+}

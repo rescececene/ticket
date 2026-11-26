@@ -1,0 +1,174 @@
+// 등급·구역 고르기 — 흰 바탕, 공식 배치도(hall.drawHall) 그대로.
+// 흐름(설계서 '좌석 선택 흐름'): 등급(VIP석 / 일반석)을 먼저 고르면 그 등급 구역만 진하게 남고 구역 단추가 떠요 → 구역을 누르면 'seat'.
+//   배치도의 구역을 바로 눌러도 들어가요(그 구역 등급이 저절로 골라져요).
+// 시험 계약: 구역 조각마다 [data-test="zone"][data-zone="B1a"][data-left="지금 화면에 반영된(늦은) 남은 자리 수"] — 숫자는 화면에 안 보여요.
+//   등급 단추 [data-test="grade"][data-grade="vip|general"], 구역 단추 [data-test="zone-chip"][data-zone="첫 조각 id"].
+// 막지 않기(설계서 ★★★ 3): 남은 자리가 0으로 보여도 회색으로 막거나 '좌석이 없다'는 창을 띄우지 않고 언제나 좌석 배치도로 들어가요.
+//   구역은 늘 공식 등급색이에요(실제 앱은 잔여석 안내를 안 해요). 매진 안내는 좌석 화면이 해요("매진되었습니다." → 결과).
+// 보장: 보장 판(session.ticket.guard — 기준 반응은 open.js 가 정해요, 설계서 ★★★ 0번: 0.35초 안)이면 들어올 때 sim.ensureLeft 로 그 날짜에 진짜 남은 자리를 채워 둬요.
+// 렉: 배치도는 회색 테두리만 먼저 보이고 chaos.reactionDelay('paint') 뒤에 칠해져요(극한 4).
+//   남은 자리(data-left)는 chaos.reactionDelay('count') 만큼 옛날 정보(몇 초마다 한꺼번에 바뀜).
+//   구역을 눌러도 chaos.reactionDelay('zone') 만큼 늦게 넘어가요.
+
+const GRADE_TABS = ['vip', 'general'];
+
+function dateText(d) {
+  if (!d) return '';
+  const [y, m, dd] = d.ymd.split('-');
+  return `${y}.${m}.${dd} (${d.day}) 1회`;
+}
+
+export default {
+  mount(el, ctx) {
+    const { h, hall, sim, chaos, fmt, grades } = ctx;
+    const s = ctx.session;
+    const date = ctx.dateById(s.date) || ctx.show.dates[0];
+    if (!s.date) s.date = date.id;
+    const C = hall.MAP_COLORS;
+    // 보장: 보장 판(session.ticket.guard)이고 새로고침·뒤로 가기를 안 했으면 그 날짜에 진짜 남은 자리가 있게(없으면 풀린 표로 채워요)
+    if (s.ticket && s.ticket.guard) sim.ensureLeft(s.date, ctx.clock.now());
+
+    let grade = null; // 고른 등급(없으면 모두 진하게)
+    let painted = false;
+    let busy = false;
+    const left = new Map(); // 조각 id → 화면에 반영된 남은 자리 수
+
+    // ── 위: 공연 이름 · 날짜 회차
+    const head = h(
+      'div',
+      { class: 'zn-head' },
+      h('p', { class: 'zn-title' }, ctx.show.title),
+      h('p', { class: 'zn-sub' }, `${dateText(date)} · ${ctx.show.venue}`),
+    );
+
+    // ── 등급
+    const gradeBtns = GRADE_TABS.map((id) => {
+      const g = grades[id];
+      return h(
+        'button',
+        { type: 'button', class: 'zn-grade', 'data-test': 'grade', 'data-grade': id, 'aria-pressed': 'false' },
+        h('i', { class: 'zn-dot', style: { background: C[id] } }),
+        h('span', { class: 'zn-gname' }, g.label),
+        h('span', { class: 'zn-gprice' }, fmt.won(g.price)),
+      );
+    });
+
+    // ── 배치도
+    const map = hall.drawHall(ctx.svg, { outline: true });
+    const legend = h(
+      'ul',
+      { class: 'zn-legend' },
+      ['vip', 'general', 'wheel'].map((id) => h('li', h('i', { class: 'zn-dot', style: { background: C[id] } }), grades[id].label)),
+    );
+
+    // ── 고른 등급의 구역 단추
+    const chipBox = h('div', { class: 'zn-chips', hidden: true });
+    const chipTitle = h('p', { class: 'zn-label' }, '구역');
+    const chipWrap = h('div', { class: 'zn-chipwrap', hidden: true }, chipTitle, chipBox);
+
+    el.append(
+      head,
+      h('div', { class: 'zn-sec' }, h('p', { class: 'zn-label' }, '좌석등급'), h('div', { class: 'zn-grades' }, gradeBtns)),
+      h('div', { class: 'zn-mapcard' }, map.el, legend),
+      chipWrap,
+    );
+
+    function firstPiece(group) {
+      const ps = hall.zonesOfGroup(group).filter((z) => z.grade !== 'wheel');
+      return (ps[0] || hall.zonesOfGroup(group)[0]).id;
+    }
+
+    function renderChips() {
+      chipBox.replaceChildren();
+      if (!grade) {
+        chipWrap.hidden = true;
+        return;
+      }
+      for (const group of hall.groupsOfGrade(grade)) {
+        const id = firstPiece(group);
+        chipBox.append(h('button', { type: 'button', class: 'zn-chip', 'data-test': 'zone-chip', 'data-zone': id, style: { '--c': C[grade] } }, `${group}구역`));
+      }
+      chipBox.hidden = false;
+      chipWrap.hidden = false;
+    }
+
+    function refresh() {
+      for (const { z, shape, text, g } of map.zones.values()) {
+        const n = left.get(z.id) ?? 0;
+        g.dataset.left = String(n); // 시험용(화면엔 안 보여요) — 0이어도 회색으로 막지 않아요
+        if (!painted) continue;
+        const off = grade && !(z.grade === grade || (grade === 'general' && z.grade === 'wheel'));
+        shape.setAttribute('fill', C[z.grade]);
+        g.classList.toggle('is-dim', !!off);
+        if (text) text.setAttribute('fill', '#ffffff');
+      }
+      for (const b of gradeBtns) b.setAttribute('aria-pressed', String(b.dataset.grade === grade));
+    }
+
+    let shownAt = -Infinity; // 화면에 반영된 남은 자리 정보의 시각(몇 초마다 한꺼번에 바뀌고, 거꾸로 가지 않아요)
+    const update = (t) => {
+      const shown = (shownAt = Math.max(shownAt, t - chaos.reactionDelay('count')));
+      for (const z of hall.ZONES) left.set(z.id, sim.leftByZone(s.date, z.id, shown));
+      refresh();
+    };
+    update(ctx.clock.now());
+    ctx.every(2000, update);
+
+    // 배치도는 테두리만 먼저 → 늦게 칠해져요
+    const paintWait = chaos.reactionDelay('paint');
+    const doPaint = () => {
+      painted = true;
+      map.paint(true);
+      refresh();
+    };
+    if (paintWait > 0) {
+      ctx.after(paintWait, doPaint);
+      ctx.lag('paint', paintWait, 1);
+    } else doPaint();
+
+    function pickGrade(id) {
+      grade = grade === id ? null : id;
+      refresh();
+      renderChips();
+    }
+    for (const b of gradeBtns) ctx.on(b, 'click', () => pickGrade(b.dataset.grade));
+
+    // 남은 자리가 0으로 보여도 막지 않고 언제나 좌석 배치도로 들어가요(설계서 ★★★ 3)
+    async function enter(zoneId) {
+      if (busy) return;
+      const z = hall.zoneById(zoneId);
+      if (!z) return;
+      ctx.bump('tries');
+      busy = true;
+      if (grade !== (z.grade === 'wheel' ? 'general' : z.grade)) {
+        grade = z.grade === 'wheel' ? 'general' : z.grade;
+        refresh(); // 등급 표시만 맞춰요. 넘어가는 중이라 아래 '구역' 칸은 띄우지 않아요(사용자: "구역 선택했을 때 잠깐 밑에 구역 선택 칸 왜 나와")
+      }
+      const wait = chaos.reactionDelay('zone');
+      if (wait > 0) {
+        ctx.lag('tap', wait, 1);
+        await ctx.sleep(wait);
+      }
+      s.zone = z.id;
+      const ok = await ctx.go('seat');
+      if (!ok && ctx.alive()) busy = false; // 다른 이동과 겹쳐 못 갔으면 다시 누를 수 있게
+    }
+
+    ctx.tap(map.el, (ev) => {
+      const g = ev.target.closest('[data-zone]');
+      if (g) enter(g.dataset.zone);
+    });
+    ctx.on(map.el, 'keydown', (ev) => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      const g = ev.target.closest('[data-zone]');
+      if (!g) return;
+      ev.preventDefault();
+      enter(g.dataset.zone);
+    });
+    ctx.tap(chipBox, (ev) => {
+      const b = ev.target.closest('[data-zone]');
+      if (b) enter(b.dataset.zone);
+    });
+  },
+  unmount() {},
+};

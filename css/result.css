@@ -1,0 +1,624 @@
+/* 결제 · 결과 (pay, result) — .screen-pay / .screen-result 아래로만 써요.
+   실제 예매 앱 화면처럼 흰 바탕 · 보라 강조(실제 캡처의 '선택 >' 단추 색) · 회색 작은 안내예요.
+   색은 공통 틀(base.css) 토큰을 따르고, 없을 때만 괄호 안 값을 써요. */
+
+.screen-pay,
+.screen-result {
+  --pp: var(--purple, #7e38e4); /* 보라 강조 — 실제 캡처 '선택 >' 단추·고른 날짜 동그라미 */
+  --pp-press: var(--purple-dark, #6a2bcc);
+  --pp-soft: var(--purple-soft, #f3ecfd);
+  --pp-line: #dccbfa;
+  --ink: var(--text, #111111);
+  --ink-2: #4f535e;
+  --ink-3: #8a8d94;
+  --rule: var(--line, #ebebeb);
+  --paper: #ffffff;
+  --paper-2: var(--fill, #f4f4f4);
+  --late: var(--red, #e8344e);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* ════════ 결제 ════════ */
+.screen-pay {
+  gap: 0;
+  padding: 0 0 calc(var(--dock-h, 80px) + 12px);
+}
+
+.screen-pay:has(> .dock) {
+  padding: 0 0 calc(var(--dock-h, 80px) + 12px);
+}
+
+/* 맨 위 좌석 확보 남은 시간 */
+.screen-pay .pay-hold {
+  padding: 12px var(--gutter, 16px) 10px;
+  background: var(--pp-soft);
+  border-bottom: 1px solid var(--pp-line);
+}
+
+.screen-pay .pay-hold-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pp);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.screen-pay .pay-hold-ico {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.screen-pay .pay-hold-label {
+  color: var(--ink);
+}
+
+.screen-pay .pay-hold-num {
+  margin-left: auto;
+  color: var(--pp);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-pay .pay-hold-note {
+  margin-top: 4px;
+  color: var(--ink-3);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.screen-pay .pay-hold.is-late {
+  background: #fff1f3;
+  border-bottom-color: #f6c6ce;
+}
+
+.screen-pay .pay-hold.is-late .pay-hold-num,
+.screen-pay .pay-hold.is-late .pay-hold-row {
+  color: var(--late);
+}
+
+.screen-pay .pay-hold.is-late .pay-hold-label {
+  color: var(--ink);
+}
+
+/* 덩어리(구역 사이 굵은 회색 띠) */
+.screen-pay .pay-sec {
+  padding: 16px var(--gutter, 16px);
+  border-bottom: 8px solid var(--paper-2);
+}
+
+.screen-pay .pay-h {
+  margin: 0 0 10px;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.screen-pay .pay-show {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.screen-pay .pay-show-title {
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.screen-pay .pay-show-venue {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 15px;
+}
+
+.screen-pay .pay-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.screen-pay .pay-kv dt {
+  color: var(--ink-3);
+  font-size: 16px;
+}
+
+.screen-pay .pay-kv dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-pay .pay-grade {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.screen-pay .pay-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--grade-general, #7580cc);
+}
+
+.screen-pay .pay-dot.is-vip {
+  background: var(--grade-vip, #ad78d7);
+}
+
+.screen-pay .pay-dot.is-wheel {
+  background: var(--grade-wheel, #a8efd4);
+}
+
+.screen-pay .pay-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.screen-pay .pay-total b {
+  color: var(--pp);
+  font-size: 24px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 결제 수단(모의 단추) */
+.screen-pay .pay-methods {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.screen-pay .pay-method {
+  min-height: 48px;
+  padding: 6px 4px;
+  border: 1px solid #dcdce1;
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.screen-pay .pay-method[aria-pressed="true"] {
+  border: 1.5px solid var(--pp);
+  background: var(--pp-soft);
+  color: var(--pp);
+  font-weight: 800;
+}
+
+/* 동의 체크 */
+.screen-pay .pay-consent {
+  border-bottom: 0;
+}
+
+.screen-pay .pay-agree {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.screen-pay .pay-agree em {
+  color: var(--pp);
+  font-style: normal;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.screen-pay .pay-check {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 1px 0 0;
+  border: 1.5px solid #c4c6cc;
+  border-radius: 50%;
+  background: var(--paper) no-repeat center / 14px 14px;
+  cursor: pointer;
+}
+
+.screen-pay .pay-check:checked {
+  border-color: var(--pp);
+  background-color: var(--pp);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 7.3l2.6 2.6L11 4.4' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.screen-pay .pay-check:focus-visible {
+  outline: 3px solid var(--pp-line);
+  outline-offset: 2px;
+}
+
+/* 맨 아래 고정 [결제하기] */
+.screen-pay .pay-foot {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 10px var(--gutter, 16px) calc(10px + env(safe-area-inset-bottom));
+  background: var(--paper);
+  border-top: 1px solid var(--rule);
+}
+
+/* [결제하기] 모양은 공통 .btn.purple 그대로(예매하기·좌석선택완료와 같게). 글자만 조금 굵게. */
+.screen-pay .pay-btn {
+  font-weight: 700;
+}
+
+.screen-pay .pay-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 48px var(--gutter, 16px);
+  text-align: center;
+}
+
+.screen-pay .pay-empty-text {
+  color: var(--ink-2);
+  font-size: 17px;
+}
+
+/* ════════ 결과 ════════ */
+.screen-result {
+  gap: 12px;
+  padding: 0 0 calc(28px + env(safe-area-inset-bottom));
+  background: var(--bg-gray, #f0f1f3);
+}
+
+.screen-result .rs-hero {
+  position: relative;
+  padding: 28px var(--gutter, 16px) 22px;
+  background: var(--paper);
+  text-align: center;
+}
+
+.screen-result .rs-title {
+  margin-top: 4px;
+  color: var(--ink);
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.screen-result .rs-hero.is-ok .rs-title {
+  color: var(--pp);
+}
+
+.screen-result .rs-seat {
+  margin-top: 10px;
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.screen-result .rs-why {
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.screen-result .rs-sub {
+  margin-top: 4px;
+  color: var(--ink-3);
+  font-size: 15px;
+}
+
+.screen-result .rs-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--paper-2);
+  text-align: left;
+}
+
+.screen-result .rs-total span {
+  color: var(--ink-2);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.screen-result .rs-total b {
+  color: var(--ink);
+  font-size: 26px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-result .rs-card {
+  margin: 0 12px;
+  padding: 18px 16px;
+  border-radius: 14px;
+  background: var(--paper);
+}
+
+.screen-result .rs-h {
+  margin: 0;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.screen-result .rs-h-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.screen-result .rs-card > .rs-h,
+.screen-result .rs-card > .rs-h-row {
+  margin-bottom: 12px;
+}
+
+.screen-result .rs-lag-total {
+  color: var(--late);
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-result .rs-new {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--pp);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+/* 잡은 자리 */
+.screen-result .rs-place-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.screen-result .rs-place-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.screen-result .rs-pill {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--pp-soft);
+  color: var(--pp);
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.screen-result .rs-place-pct {
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: 16px;
+}
+
+.screen-result .rs-place-pct b {
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.screen-result .rs-place-zone {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 15px;
+}
+
+.screen-result .rs-map {
+  flex: none;
+  width: 46%;
+  max-width: 190px;
+  height: auto;
+}
+
+.screen-result .rs-map-stage {
+  fill: #d9cff7;
+}
+
+.screen-result .rs-map-stage-text {
+  fill: #fff;
+  font-size: 40px;
+  font-weight: 800;
+}
+
+.screen-result .rs-map-zone {
+  fill: #e9e9ee;
+  stroke: #fff;
+  stroke-width: 3;
+}
+
+.screen-result .rs-map-zone.is-group {
+  fill: #cdb8fa;
+}
+
+.screen-result .rs-map-zone.is-mine {
+  fill: var(--pp);
+}
+
+.screen-result .rs-map-dot {
+  fill: #fff;
+  stroke: var(--ink);
+  stroke-width: 6;
+}
+
+/* 타임라인 막대 */
+.screen-result .rs-bar {
+  position: relative;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--paper-2);
+  overflow: hidden;
+}
+
+.screen-result .rs-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: block;
+}
+
+.screen-result .rs-seg.is-load,
+.screen-result .rs-swatch.is-load {
+  background: repeating-linear-gradient(135deg, #c9ccd3 0 5px, #e4e6ea 5px 9px);
+}
+
+.screen-result .rs-legend {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 9px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.screen-result .rs-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 16px;
+}
+
+.screen-result .rs-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.screen-result .rs-legend-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screen-result .rs-legend b {
+  margin-left: auto;
+  color: var(--ink);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 이름 — 값 줄 */
+.screen-result .rs-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 9px 16px;
+  margin: 0;
+}
+
+.screen-result .rs-card > .rs-legend + .rs-kv {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.screen-result .rs-kv dt {
+  color: var(--ink-2);
+  font-size: 16px;
+}
+
+.screen-result .rs-kv dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-result .rs-muted {
+  margin-top: 10px;
+  color: var(--ink-3);
+  font-size: 15px;
+}
+
+/* 단추 */
+.screen-result .rs-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 12px 0;
+}
+
+.screen-result .rs-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--pp);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 800;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.screen-result .rs-btn:active {
+  background: var(--pp-press);
+}
+
+.screen-result .rs-btn.is-line {
+  border: 1px solid #cfd0d6;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.screen-result .rs-btn.is-line:active {
+  background: var(--paper-2);
+}
+
+.screen-result .rs-note {
+  margin: 4px 16px 0;
+  color: var(--ink-3);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* 순위 칸(#board-slot) — 빈 칸이에요. 흰 카드 모양 · 불러오는 중 · 다시 시도는 board-view.js · board.css(.bd)가 그려요. */
+.screen-result .rs-board[hidden] {
+  display: none;
+}
