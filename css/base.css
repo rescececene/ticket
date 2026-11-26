@@ -1151,6 +1151,8 @@ button {
   color: #222;
   font-size: 14px;
   line-height: 1.45;
+  white-space: pre-line; /* 글 속 줄바꿈(
+)을 그대로 보여 줘요 */
 }
 
 /* 제목 없이 글만 있는 알림(“이미 선택된 좌석입니다.”) */

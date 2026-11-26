@@ -172,7 +172,13 @@ const NET_MAX_MS = 100; // 통신 0~0.1초
 const GUARD_REACT_MS = 280; // 반응 0.25초 + 측정 오차 30ms(11-26 난이도 올림: 0.35초 → 0.25초)
 const SPAM_WINDOW_MS = 1000; // 켜지기 전 이 시간 안에
 const SPAM_LOCK_MS = 2000; // 두 번 넘게 누르면 이만큼 잠가요
-const SPAM_TEXT = '짧은 시간에 여러 번 눌러 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+const SPAM_TITLE = '연타는 막아 뒀어요';
+// 11-27 사용자: "실제로는 가능하지만 정석 예매로 모래주머니 효과라고 해 줘, 잘 말을 풀어서 설명해 줘"
+const SPAM_TEXT = [
+  '실제 예매에선 연타해도 되지만,',
+  '여기선 정석대로 한 번만 눌러야 해요.',
+  '실전을 위한 모래주머니예요!',
+].join(String.fromCharCode(10)); // 줄바꿈으로 이어요
 // 대기 시간이 이 안이면 대기 화면 없이 바로 날짜 화면(설계서 ★★★ 5번 ③)
 const SKIP_QUEUE_MS = 3000;
 
@@ -362,7 +368,7 @@ export default {
       earlyTaps = [];
       ctx.bump('spam');
       ctx.log({ spam: true });
-      Promise.resolve(ctx.alert(SPAM_TEXT)).finally(() => {
+      Promise.resolve(ctx.alert(SPAM_TEXT, { title: SPAM_TITLE })).finally(() => {
         spamOpen = false;
         spamUntil = Math.max(spamUntil, clock.now() + 700);
       });

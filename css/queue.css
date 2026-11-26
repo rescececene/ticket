@@ -224,3 +224,14 @@
     transition: none;
   }
 }
+
+/* 연습 안내(대기 순번은 흉내라 너무 신경 쓰지 말라는 한 줄) */
+.screen-queue .q-practice {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f3eefc;
+  color: #5b2bb5;
+  font-size: 13px;
+  line-height: 1.5;
+}

@@ -14,6 +14,9 @@
 const PREFIX = 'tp-ticket:';
 const memory = new Map();
 const MAX_RUNS = 30;
+// 새 버전(11-27 좋은 좌석·연타 막기 패치)부터 내 기록을 새로 시작해요 — 예전 버전 기록은 안 읽어요(지우지는 않음)
+const RUNS_KEY = 'runs-2';
+const BEST_KEY = 'best-2';
 
 function readRaw(key) {
   try {
@@ -97,14 +100,14 @@ export const store = {
 
   /** 지난 판들(새것부터, 최대 30개). diff 를 주면 그 난이도만. */
   runs(diff = null) {
-    const all = store.get('runs', []);
+    const all = store.get(RUNS_KEY, []);
     if (!Array.isArray(all)) return [];
     return diff ? all.filter((r) => r && r.diff === diff) : all;
   },
 
   /** 난이도별 최고 기록(run) | null. */
   best(diff) {
-    const b = store.get('best', {});
+    const b = store.get(BEST_KEY, {});
     return (b && typeof b === 'object' && b[diff]) || null;
   },
 
@@ -112,14 +115,14 @@ export const store = {
   saveRun(run) {
     const runs = store.runs();
     runs.unshift(run);
-    store.set('runs', runs.slice(0, MAX_RUNS));
-    const all = store.get('best', {});
+    store.set(RUNS_KEY, runs.slice(0, MAX_RUNS));
+    const all = store.get(BEST_KEY, {});
     const bestAll = all && typeof all === 'object' ? all : {};
     const prev = bestAll[run.diff] || null;
     const isBest = isBetter(run, prev);
     if (isBest) {
       bestAll[run.diff] = run;
-      store.set('best', bestAll);
+      store.set(BEST_KEY, bestAll);
     }
     return { isBest, best: isBest ? run : prev, prev };
   },
