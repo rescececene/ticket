@@ -11,7 +11,7 @@
 // 렉(설계서 '극한의 현장감' 4·5·6·9):
 //   - 지도는 (지금 − chaos.reactionDelay('stale')) 때 모습이에요. 몇 초마다 한꺼번에 툭 바뀌고, 늘 몇 초 늦어요
 //     → 비어 보여도 이미 팔린 자리가 있어요. ↻ 누르면 chaos.reactionDelay('refresh') 만큼 로딩 뒤 최신(조금 전)으로.
-//   - 칸은 회색 테두리만 먼저 보이고 chaos.reactionDelay('paint') 뒤 줄마다 조각조각 칠해져요.
+//   - 칸은 회색 테두리만 먼저 보이고 chaos.reactionDelay('paint') 뒤 아무 칸이나 무작위로 조각조각 칠해져요(11-27 사용자: "위에서부터 로딩되는 거 좀 그러네, 랜덤으로").
 //   - 좌석을 누르면 chaos.reactionDelay('seat') 뒤 sim.check → 실패면 '이미 선택된 좌석입니다.' 그사이 또 누르면(광클) 더 늦어져요.
 //   - [좌석선택완료] → '잠시만 기다려 주세요.'(chaos.reactionDelay('confirm')) → sim.tryGrab → 성공하면 session.seats · session.heldAt → 'pay'.
 // 보장(설계서 ★★★ 0·3): 보장 판(session.ticket.guard — 기준 반응은 open.js 가 정해요, 지금 설계서는 0.35초 안)이면 들어오는 순간 sim.ensureFree 로 이 구역에 진짜 남은 자리를 채워요.
@@ -117,15 +117,25 @@ export default {
 
     // ── 그리기
     const isSoldShown = (id, st) => known.has(id) || (st.sold && !ghosts.has(id));
-    let paintedRows = 0; // 칠해진 줄 수(조각조각 칠하기)
+    let paintRank = new Map(); // 칸마다 칠해지는 차례(지도를 받을 때마다 무작위로 섞어요)
+    let paintedCount = 0; // 지금까지 칠해진 칸 수(차례가 이보다 앞인 칸만 칠해져 보여요)
+    function shuffleRanks() {
+      const ids = [];
+      for (const r of grid.rows) for (const seat of r.seats) ids.push(seat.id);
+      for (let i = ids.length - 1; i > 0; i--) {
+        const j = Math.floor(ctx.rng.next() * (i + 1));
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+      }
+      paintRank = new Map(ids.map((id, i) => [id, i]));
+      return ids.length;
+    }
     function paint() {
       const states = new Map();
       for (const p of pieces) for (const st of sim.seatsOf(s.date, p.id, mapAt)) states.set(st.id, st);
       let free = 0;
-      let rowIdx = 0;
       for (const r of grid.rows) {
-        const on = rowIdx < paintedRows;
         for (const seat of r.seats) {
+          const on = (paintRank.get(seat.id) ?? 0) < paintedCount;
           const b = cells.get(seat.id);
           const st = states.get(seat.id);
           const sold = picked !== seat.id && (!st || isSoldShown(seat.id, st));
@@ -137,7 +147,6 @@ export default {
           b.setAttribute('aria-pressed', String(picked === seat.id));
           if (!sold) free++;
         }
-        rowIdx++;
       }
       return free;
     }
@@ -163,23 +172,28 @@ export default {
       seatPrice.textContent = fmt.won(z.price);
     }
 
-    /** 지도 새로 받기: at 때 모습, 칠하기는 wait 뒤 줄마다 조금씩. */
+    /** 지도 새로 받기: at 때 모습, 칠하기는 wait 뒤 무작위 칸부터 조금씩. */
     function loadMap(at, wait) {
       mapAt = at;
       known.clear();
       if (picked && sim.isSold(s.date, picked, mapAt)) picked = null;
-      paintedRows = 0;
+      paintedCount = 0;
+      const total = shuffleRanks();
       const free = paint();
       showSheet();
-      const total = grid.rows.length;
-      const step = Math.max(40, Math.min(160, 2400 / total)); // 줄마다(흉내 ms)
       if (wait <= 0 && !chaos.on) {
-        paintedRows = total;
+        paintedCount = total;
         paint();
       } else {
-        for (let k = 1; k <= total; k++) {
-          ctx.after(wait + k * step * (0.6 + ctx.rng.next() * 0.8), () => {
-            paintedRows = Math.max(paintedRows, k);
+        // 무작위 조각 8~24번에 나눠 칠해요(다 칠해지기까지 대략 2.4초, 조각마다 들쭉날쭉)
+        const steps = Math.max(8, Math.min(24, Math.round(total / 25)));
+        const span = 2400; // 흉내 ms
+        let acc = 0;
+        for (let k = 1; k <= steps; k++) {
+          acc += (span / steps) * (0.6 + ctx.rng.next() * 0.8);
+          const upto = k === steps ? total : Math.round(((total * k) / steps) * (0.85 + ctx.rng.next() * 0.3));
+          ctx.after(wait + acc, () => {
+            paintedCount = Math.max(paintedCount, Math.min(total, upto));
             paint();
           });
         }
