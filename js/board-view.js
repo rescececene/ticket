@@ -117,33 +117,39 @@ function nickText(v) {
   return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 20) : '';
 }
 
-/* ───────── 서버 답 → 그리기 좋은 모양 ───────── */
+/* ───────── 서버 답 → 그리기 좋은 모양 ─────────
+ * 순위는 실제 작업 시간(work_ms = 전체 − 렉) 순서예요. 줄의 ms 는 실제 작업 시간(크게), total 은 전체 시간(오른쪽에 작게).
+ * 옛 서버 답처럼 work_ms 가 없으면 실제 = 전체로 봐요. */
 function rowsOf(list) {
   if (!Array.isArray(list)) return [];
-  let prevMs = null;
-  let prevRank = 0;
   return list
     .filter((r) => r && typeof r === 'object')
     .slice(0, ROWS_MAX)
     .map((r, i) => {
-      const ms = num(r.total_ms ?? r.totalMs);
-      let rank = num(r.rank);
-      if (rank == null) rank = ms != null && ms === prevMs ? prevRank : i + 1;
-      prevMs = ms;
-      prevRank = rank;
-      return { rank, nick: nickText(r.nick), ms, seat: seatText(r.seat), me: r.me === true };
+      const total = num(r.total_ms ?? r.totalMs);
+      const ms = num(r.work_ms ?? r.workMs) ?? total;
+      const rank = num(r.rank) ?? i + 1;
+      return { rank, nick: nickText(r.nick), ms, total, seat: seatText(r.seat), me: r.me === true };
     });
 }
 
 function meOf(m) {
   if (!m || typeof m !== 'object') return null;
   const rank = num(m.rank ?? m.rank_all);
-  const ms = num(m.total_ms ?? m.totalMs);
-  return rank != null && ms != null ? { rank, ms } : null;
+  const total = num(m.total_ms ?? m.totalMs);
+  const ms = num(m.work_ms ?? m.workMs) ?? total;
+  return rank != null && ms != null ? { rank, ms, total } : null;
 }
 
-/** finish · nick 답: {saved, why, total_ms, nick, nickChanged, today:{rank, of, tries, okCount}, best, top:{today, all}}
- *  GET /board 답: {today:{tries, okCount, of, top, me}, all:{of, top, me}} — 둘 다 받아요. 목록이 하나도 없으면 null. */
+/** 예매 성공률 숫자 { tries, okRuns } — 둘 다 있어야 해요(옛 서버 답엔 okRuns 가 없어서 그땐 null → 줄을 안 그려요) */
+function tallyOf(t) {
+  const tries = num(t && t.tries);
+  const okRuns = num(t && (t.okRuns ?? t.ok_runs));
+  return tries != null && okRuns != null && tries >= 0 && okRuns >= 0 ? { tries, okRuns: Math.min(okRuns, tries) } : null;
+}
+
+/** finish · nick 답: {saved, why, total_ms, work_ms, nick, nickChanged, today:{rank, of, tries, okCount, okRuns}, all:{tries, okRuns, of}, best, top:{today, all}}
+ *  GET /board 답: {today:{tries, okCount, okRuns, of, top, me}, all:{of, tries, okRuns, top, me}} — 둘 다 받아요. 목록이 하나도 없으면 null. */
 function normalize(d) {
   if (!d || typeof d !== 'object' || Array.isArray(d) || d.error) return null;
   const t = d.today && typeof d.today === 'object' ? d.today : {};
@@ -159,21 +165,29 @@ function normalize(d) {
     why: typeof d.why === 'string' ? d.why : '',
     ok: typeof d.ok === 'boolean' ? d.ok : null,
     totalMs: num(d.total_ms ?? d.totalMs),
+    workMs: num(d.work_ms ?? d.workMs) ?? num(d.total_ms ?? d.totalMs),
     nick: nickText(d.nick),
     today: {
       rank: num(t.rank),
       of: num(t.of) ?? okCount,
       okCount,
       tries: num(t.tries),
+      tally: tallyOf(t),
       rows: rowsOf(listToday),
       me: meOf(t.me),
     },
     all: {
       of: num(a.of) ?? (best ? num(best.of) : null),
+      tally: tallyOf(a),
       rows: rowsOf(listAll),
       me: meOf(a.me) || meOf(best),
     },
   };
+}
+
+/** 실제 작업 시간(크게) + 전체 시간(오른쪽에 작은 회색). 둘이 같아도(렉 0) 전체를 같이 보여 줘요. */
+function timeEl(cls, ms, total) {
+  return h('span', { class: cls }, h('b', { class: 'bd-work' }, dur(ms)), total != null ? h('span', { class: 'bd-total' }, `전체 ${dur(total)}`) : null);
 }
 
 /* ───────── 화면 ───────── */
@@ -232,17 +246,35 @@ export function mountBoard(el, data, opts = {}) {
     draw();
   }
 
-  /* 맨 위 한 줄 */
+  /* 맨 위 한 줄 — 내 등수 · 실제 작업 시간(크게) · 전체 시간(작은 회색) */
   function headline(d) {
     const t = d.today;
     const okN = t.okCount ?? t.of ?? 0;
     const triesTxt = t.tries != null ? ` / 도전 ${n0(t.tries)}번` : '';
     const ok = okOf(d);
     if (ok === false) return { parts: ['이번엔 실패', `오늘 성공 ${n0(okN)}명${triesTxt}`] };
-    const mine = t.rank != null && d.totalMs != null ? { rank: t.rank, ms: d.totalMs } : t.me;
-    if (mine) return { parts: [`오늘 ${n0(Math.max(t.of ?? okN, mine.rank))}명 중 ${n0(mine.rank)}등`, dur(mine.ms)] };
+    const mine = t.rank != null && d.workMs != null ? { rank: t.rank, ms: d.workMs, total: d.totalMs } : t.me;
+    if (mine) {
+      const parts = [`오늘 ${n0(Math.max(t.of ?? okN, mine.rank))}명 중 ${n0(mine.rank)}등`, `실제 ${dur(mine.ms)}`];
+      if (mine.total != null) parts.push({ text: `전체 ${dur(mine.total)}`, cls: 'is-sub' });
+      return { parts };
+    }
     const note = d.saved === false && NOT_RECORDED.has(d.why) ? '이번 기록은 순위에 남지 않았어요.' : '';
     return { parts: [`오늘 성공 ${n0(okN)}명${triesTxt}`], note };
+  }
+
+  /* 예매 성공률 한 줄(탭마다: 오늘 · 전체) — "오늘 예매 성공률 38% · 도전 87번 · 성공 33번" */
+  function rateEl(d) {
+    const tl = st.tab === 'all' ? d.all.tally : d.today.tally;
+    if (!tl) return null;
+    const when = st.tab === 'all' ? '전체' : '오늘';
+    const pct = tl.tries > 0 ? `${Math.round((tl.okRuns / tl.tries) * 100)}%` : '–';
+    const p = h('p', { class: 'bd-rate', 'data-test': 'board-rate', 'data-tab': st.tab });
+    [h('span', { class: 'bd-rate-main' }, `${when} 예매 성공률 `, h('b', null, pct)), `도전 ${n0(tl.tries)}번`, `성공 ${n0(tl.okRuns)}번`].forEach((part, i) => {
+      if (i) p.append(' · ');
+      p.append(typeof part === 'string' ? h('span', { class: 'bd-rate-part' }, part) : part);
+    });
+    return p;
   }
 
   /* 내 줄이 목록에 안 보일 때 아래에 붙이는 줄 */
@@ -252,15 +284,15 @@ export function mountBoard(el, data, opts = {}) {
     const hidden = all.find((r) => r.me);
     if (hidden) return { ...hidden, cap };
     if (st.tab === 'today') {
-      if (okOf(d) !== false && d.today.rank != null && d.totalMs != null) {
-        return { rank: d.today.rank, nick: st.nick, ms: d.totalMs, seat: seatText(o.mySeat), me: true, cap };
+      if (okOf(d) !== false && d.today.rank != null && d.workMs != null) {
+        return { rank: d.today.rank, nick: st.nick, ms: d.workMs, total: d.totalMs, seat: seatText(o.mySeat), me: true, cap };
       }
-      if (d.today.me) return { rank: d.today.me.rank, nick: st.nick, ms: d.today.me.ms, seat: '', me: true, cap };
+      if (d.today.me) return { rank: d.today.me.rank, nick: st.nick, ms: d.today.me.ms, total: d.today.me.total, seat: '', me: true, cap };
     } else if (d.all.me) {
-      return { rank: d.all.me.rank, nick: st.nick, ms: d.all.me.ms, seat: '', me: true, cap };
+      return { rank: d.all.me.rank, nick: st.nick, ms: d.all.me.ms, total: d.all.me.total, seat: '', me: true, cap };
     }
     // 순위에 기록이 없어도 이름은 바꿀 수 있게(다음 판부터 그 이름으로 남아요)
-    if (renameHere() && st.nick) return { rank: null, nick: st.nick, ms: null, seat: '', me: true, cap: '내 이름', bare: true };
+    if (renameHere() && st.nick) return { rank: null, nick: st.nick, ms: null, total: null, seat: '', me: true, cap: '내 이름', bare: true };
     return null;
   }
 
@@ -281,7 +313,7 @@ export function mountBoard(el, data, opts = {}) {
     li.append(h('span', { class: 'bd-name' }, h('span', { class: 'bd-nick' }, r.nick || '익명')));
     // '나' 표시는 등수 아래에 둬요(이름 칸을 좁히지 않게)
     if (r.me && !r.bare) li.append(h('span', { class: 'bd-me' }, '나'));
-    if (r.ms != null) li.append(h('span', { class: 'bd-time' }, dur(r.ms)));
+    if (r.ms != null) li.append(timeEl('bd-time', r.ms, r.total));
     if (r.seat) li.append(h('span', { class: 'bd-seat' }, r.seat));
     if (r.me && renameHere()) {
       li.append(h('button', { type: 'button', class: 'bd-btn bd-rename', 'data-test': 'board-rename', onclick: startEdit }, '이름 바꾸기'));
@@ -368,8 +400,10 @@ export function mountBoard(el, data, opts = {}) {
     const hl = headline(d);
     const head = h('h2', { class: 'bd-head', 'data-test': 'board-head' });
     hl.parts.forEach((p, i) => {
-      if (i) head.append(' · '); // 점 앞에서는 줄이 안 바뀌고, 점 뒤에서만 바뀌어요
-      head.append(h('span', { class: 'bd-head-part' }, p));
+      const sub = typeof p === 'object' && p ? p : null;
+      // 점 앞에서는 줄이 안 바뀌고(붙는 빈칸), 점 뒤에서만 바뀌어요
+      if (i) head.append(sub ? h('span', { class: 'bd-head-dot is-sub' }, ' · ') : ' · ');
+      head.append(h('span', { class: `bd-head-part${sub && sub.cls ? ` ${sub.cls}` : ''}` }, sub ? sub.text : p));
     });
 
     const tabs = h(
@@ -402,6 +436,8 @@ export function mountBoard(el, data, opts = {}) {
     const all = st.tab === 'today' ? d.today.rows : d.all.rows;
     const view = st.open ? all : all.slice(0, shown);
     const panel = h('div', { class: 'bd-panel', id: 'bd-panel', role: 'tabpanel', 'aria-labelledby': `bd-tab-${st.tab}` });
+    const rate = rateEl(d);
+    if (rate) panel.append(rate);
     if (all.length) {
       panel.append(h('ol', { class: 'bd-list' }, view.map(rowEl)));
     } else {

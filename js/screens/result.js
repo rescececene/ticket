@@ -12,7 +12,7 @@
 //   공유 단추는 하나 — board.copyResultImage(복사가 안 되는 브라우저면 그 함수가 저장해 줘요). board.js 가 없으면 예전처럼 저장.
 //   순위(오늘 등수)를 받으면 결과 이미지를 다시 그려 '오늘 ○명 중 ○등' 한 줄을 넣어요.
 
-import { summarize, drawCard, canvasBlob, saveCard, cardName, dur, lagValue, LOAD, runSeatScore, phaseInfo, legendRows, boardLine } from '../resultcard.js';
+import { summarize, drawCard, canvasBlob, saveCard, cardName, dur, lagValue, LOAD, runSeatScore, phaseInfo, legendRows, boardLine, timeOf } from '../resultcard.js';
 
 // ── 순위 파일(한 번만 불러요) ──
 let boardLoad = null;
@@ -48,6 +48,16 @@ export default {
     const sum = summarize(s, { labels: ctx.chaos.labels, store: ctx.store });
     const diffLabel = (diffs[s.diff] && diffs[s.diff].label) || '';
 
+    // ── 걸린 시간: 실제 작업 시간(전체 − 렉)을 크게, 전체 시간은 오른쪽에 작게. 순위 서버 답이 오면 그 숫자로 바꿔요 ──
+    const t0 = timeOf(sum);
+    const workEl = h('b', { 'data-test': 'work' }, dur(t0.work));
+    const totalEl = h('span', { 'data-test': 'total' }, dur(t0.total));
+    const paintTime = () => {
+      const t = timeOf(sum);
+      workEl.textContent = dur(t.work);
+      totalEl.textContent = dur(t.total);
+    };
+
     // ── 맨 위: 성공·실패 ──
     const head = h(
       'section',
@@ -59,7 +69,12 @@ export default {
             h('p', { class: 'rs-why', 'data-test': 'why', 'data-kind': sum.reasonKind || 'other' }, sum.why || '좌석을 잡지 못했어요'),
             sum.lastPhase ? h('p', { class: 'rs-sub' }, `${sum.lastPhase.label} 단계까지 갔어요`) : null,
           ],
-      h('div', { class: 'rs-total' }, h('span', '오픈부터 끝까지'), h('b', { 'data-test': 'total' }, dur(sum.totalMs))),
+      h(
+        'div',
+        { class: 'rs-total' },
+        h('span', { class: 'rs-total-name' }, '실제 작업 시간'),
+        h('span', { class: 'rs-total-val' }, workEl, h('span', { class: 'rs-total-all' }, '전체 ', totalEl)),
+      ),
     );
 
     // ── 잡은 자리 좋은 정도(미니 배치도) ──
@@ -249,8 +264,26 @@ export default {
       blob = null;
       renderSoon();
     };
+    // 서버가 이 판을 저장하고 잰 시간(전체 · 실제 작업 시간)이 오면 위 숫자와 결과 이미지를 그 값으로 — 순위 칸과 같은 숫자예요
+    const takeTime = (data) => {
+      if (!ctx.alive() || !data || data.saved !== true || (data.from && data.from !== 'finish' && data.from !== 'nick')) return;
+      const work = Number(data.work_ms);
+      const total = Number(data.total_ms);
+      if (data.work_ms == null || data.total_ms == null || !Number.isFinite(work) || !Number.isFinite(total)) return;
+      if (sum.serverTime && sum.serverTime.work === work && sum.serverTime.total === total) return;
+      sum.serverTime = { work, total };
+      paintTime();
+      blob = null;
+      renderSoon();
+    };
     const watch = (p) => {
-      Promise.resolve(p).then(takeRank, () => {});
+      Promise.resolve(p).then(
+        (data) => {
+          takeTime(data);
+          takeRank(data);
+        },
+        () => {},
+      );
       return p;
     };
     loadBoard().then(({ board: b, view }) => {

@@ -283,6 +283,23 @@ export function dur(ms) {
   return `${m}분 ${rest < 10 ? '0' : ''}${rest.toFixed(1)}초`;
 }
 
+/** 실제 작업 시간(ms) = 전체 − 렉으로 잃은 시간. 순위 서버와 같은 식이에요:
+ *  뺄 수 있는 렉은 전체의 80% · (전체 − 10초)까지만(0 아래면 0). 대기열에서 기다린 시간은 렉이 아니라 그대로 들어가요. */
+export function workMs(totalMs, lagMs) {
+  const t = Math.max(0, Math.round(Number(totalMs) || 0));
+  const lag = Math.max(0, Math.round(Number(lagMs) || 0));
+  return t - Math.max(0, Math.min(lag, Math.floor((t * 4) / 5), t - 10000));
+}
+
+/** 결과 화면·결과 이미지에 보일 시간 { work: 실제 작업 시간, total: 전체 시간 }.
+ *  순위 서버가 이 판을 저장하고 돌려준 값(sum.serverTime)이 있으면 그걸, 없으면 이 기기에서 잰 전체 − 렉(같은 식). */
+export function timeOf(sum) {
+  const st = sum && sum.serverTime;
+  if (st && Number.isFinite(st.work) && Number.isFinite(st.total)) return { work: st.work, total: st.total };
+  const total = (sum && Number(sum.totalMs)) || 0;
+  return { work: workMs(total, sum && sum.lagMs), total };
+}
+
 /** 짧은 시간(반응 등) → '0.32초' */
 export function sec2(ms) {
   return `${(Math.max(0, Number(ms) || 0) / 1000).toFixed(2)}초`;
@@ -338,6 +355,7 @@ export function summarize(s, { labels = {}, store = null } = {}) {
     why: o.ok ? '' : why.text,
     open: openFacts(s),
     board: null, // 순위 서버 답(finishRun) — 결과 화면이 받으면 채워요
+    serverTime: null, // 순위 서버가 잰 { work: 실제 작업 시간, total: 전체 } — 받으면 결과 화면이 채워요(timeOf)
     totalMs: Number(o.totalMs) || 0,
     diff: s.diff,
     date: dateText(s.date),
@@ -569,13 +587,26 @@ export function drawCard(sum, { diffLabel = '' } = {}) {
     }
     y += 2 + 40;
     if (draw) {
+      // 실제 작업 시간(전체 − 렉)을 크게, 그 오른쪽에 전체 시간을 작은 회색으로 — 순위도 실제 작업 시간으로 정해요
+      const tm = timeOf(sum);
       g.font = font(36, 700);
       g.fillStyle = C.ink2;
-      g.fillText('오픈부터 끝까지', PAD, y + 36);
-      g.font = font(72, 800);
-      g.fillStyle = C.ink;
+      const label = '실제 작업 시간';
+      g.fillText(label, PAD, y + 36);
+      const labelW = g.measureText(label).width;
       g.textAlign = 'right';
-      g.fillText(dur(sum.totalMs), W - PAD, y + 56);
+      g.font = font(32, 600);
+      g.fillStyle = C.ink3;
+      const sub = `전체 ${dur(tm.total)}`;
+      g.fillText(sub, W - PAD, y + 56);
+      const subW = g.measureText(sub).width;
+      // 아주 긴 시간이어도 이름 글자와 겹치지 않게 큰 숫자만 줄여요
+      const room = inner - labelW - subW - 18 - 24;
+      let size = 72;
+      g.font = font(size, 800);
+      while (size > 44 && g.measureText(dur(tm.work)).width > room) g.font = font((size -= 4), 800);
+      g.fillStyle = C.ink;
+      g.fillText(dur(tm.work), W - PAD - subW - 18, y + 56);
       g.textAlign = 'left';
     }
     y += 72 + 36;

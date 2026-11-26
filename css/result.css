@@ -357,6 +357,35 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 실제 작업 시간(크게) 오른쪽에 '전체 ○초'(작은 회색) */
+.screen-result .rs-total .rs-total-val {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.screen-result .rs-total .rs-total-all,
+.screen-result .rs-total .rs-total-all span {
+  color: var(--ink-3);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 374px) {
+  .screen-result .rs-total .rs-total-name {
+    font-size: 15px;
+  }
+  .screen-result .rs-total b {
+    font-size: 24px;
+  }
+  .screen-result .rs-total .rs-total-all,
+  .screen-result .rs-total .rs-total-all span {
+    font-size: 13px;
+  }
+}
+
 .screen-result .rs-card {
   margin: 0 12px;
   padding: 18px 16px;

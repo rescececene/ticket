@@ -48,6 +48,37 @@
   white-space: nowrap;
 }
 
+/* 맨 위 한 줄의 '전체 ○초' — 실제 작업 시간 오른쪽에 작은 회색 */
+.bd-head-part.is-sub,
+.bd-head-dot.is-sub {
+  color: var(--bd-ink-3);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* ── 예매 성공률 한 줄(탭마다 오늘 · 전체) ── */
+.bd-rate {
+  margin: 0 calc(-1 * var(--bd-pad)) !important;
+  padding: 11px var(--bd-pad) 10px;
+  border-bottom: 1px solid var(--bd-rule);
+  color: var(--bd-ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-rate b {
+  color: var(--bd-ink);
+  font-weight: 800;
+}
+
+.bd-rate-main,
+.bd-rate-part {
+  white-space: nowrap;
+}
+
 .bd-note {
   margin-top: 4px !important;
   color: var(--bd-ink-3);
@@ -166,8 +197,13 @@
   line-height: 20px;
 }
 
+/* 걸린 시간 = 실제 작업 시간(굵게) + 오른쪽에 '전체 ○초'(작은 회색) */
 .bd-time {
   grid-area: 1 / 3;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 6px;
   color: var(--bd-ink);
   font-size: 16px;
   font-weight: 700;
@@ -175,6 +211,17 @@
   text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.bd-work {
+  font-weight: 700;
+}
+
+.bd-total {
+  color: var(--bd-ink-3);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
 }
 
 .bd-seat {
@@ -474,6 +521,26 @@
   }
   .bd-btn {
     padding: 0 10px;
+  }
+  .bd-head {
+    font-size: 17px;
+  }
+  .bd-head-part.is-sub,
+  .bd-head-dot.is-sub {
+    font-size: 13px;
+  }
+  .bd-rate {
+    font-size: 13px;
+  }
+  .bd-time {
+    gap: 4px;
+    font-size: 15px;
+  }
+  .bd-total {
+    font-size: 11px;
+  }
+  .bd-seat {
+    font-size: 13px;
   }
 }
 
