@@ -51,6 +51,7 @@
 // - 실패해도 조용히 넘어가요. 어떤 함수도 예외를 던지지 않아요(처리 안 된 Promise 거절도 없어요).
 
 import * as hall from './hall.js';
+import { shownRank } from './sim.js';
 import * as show from './show.js';
 
 // ── 서버 주소 ───────────────────────────────────────────────
@@ -763,7 +764,7 @@ export function resultFromState(s) {
   return {
     ok,
     react_ms: react == null ? null : Math.max(0, Math.round(react)),
-    queue_rank: rank == null ? null : Math.max(0, Math.round(rank)) + 1,
+    queue_rank: rank == null ? null : shownRank(rank), // 화면에 보인 순번(실제의 0.6배)
     lag_ms: lagTotal(st),
     seat: ok ? seatOf(st) : null,
     reason: ok ? null : reasonCode(o),

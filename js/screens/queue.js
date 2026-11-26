@@ -31,6 +31,7 @@ function ratePct(share) {
   return Math.min(99, Math.round(x * 100));
 }
 
+import { shownRank } from '../sim.js';
 export default {
   mount(el, ctx) {
     const { h, fmt, sim, clock, chaos, show } = ctx;
@@ -73,12 +74,13 @@ export default {
       const mine = ahead + 1; // 나의 대기순서
       const first = Math.max(1, (Number(ticket.ahead0) || 0) + 1); // 처음 순번
       const p = Math.max(BAR_MIN, Math.min(1, 1 - mine / first));
-      num.textContent = fmt.num(mine);
+      const shown = shownRank(ahead) ?? mine; // 보이는 순번(실제의 0.6배)
+      num.textContent = fmt.num(shown);
       num.dataset.ahead = String(ahead);
       fill.style.width = `${(p * 100).toFixed(2)}%`;
       bar.dataset.p = p.toFixed(3);
       bar.setAttribute('aria-valuenow', String(Math.round(p * 100)));
-      const people = Math.max(mine, ahead + 1 + st.behind);
+      const people = Math.max(shown, ahead + 1 + st.behind);
       waiting.textContent = fmt.people(people);
       waiting.dataset.n = String(people);
       const pct = ratePct(sim.soldShare(t));

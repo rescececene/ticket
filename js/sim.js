@@ -102,6 +102,14 @@ function lateShare(sec) {
  *  아주 빠른 손 8% · 보통 72%(1초 안팎) · 늦게 오는 꼬리 20%.
  *  지옥(빠른 사람 76,000명)이면 0.15초 ≈ 3,500번째, 0.25초 ≈ 7,700번째, 0.35초 ≈ 1만 2천, 0.45초 ≈ 1만 6천, 1초 ≈ 3만 6천 번째.
  *  1.5초 뒤부터는 늦게 온 사람(lateUsers)도 줄에 붙어요 → arrivedAt. */
+/** 화면에 보이는 대기 순번은 실제 계산의 0.6배예요(11-27 사용자: "대기 순번 숫자만 좀 더 낮춰 주자, 기분 좋게"). 난이도·판매는 그대로예요.
+ *  shownRank(앞 사람 수) → 화면에 보이는 '○번째'(1부터). */
+export const RANK_SHOW = 0.6;
+export function shownRank(ahead) {
+  const n = Number(ahead);
+  return ahead == null || !Number.isFinite(n) ? null : Math.max(1, Math.round((Math.max(0, n) + 1) * RANK_SHOW));
+}
+
 export function pressedShare(sec) {
   if (!(sec > 0)) return 0;
   // 연타: 버튼이 켜지기 전부터 두드리던 사람들이 켜지는 순간 0.1초 안에 몰려요(11-26 사용자: "난이도 좀만 더, 대기열 쉽게 뚫는 사람이 많네")

@@ -12,6 +12,7 @@
 //   공유 단추는 하나 — board.copyResultImage(복사가 안 되는 브라우저면 그 함수가 저장해 줘요). board.js 가 없으면 예전처럼 저장.
 //   순위(오늘 등수)를 받으면 결과 이미지를 다시 그려 '오늘 ○명 중 ○등' 한 줄을 넣어요.
 
+import { shownRank } from '../sim.js';
 import { summarize, drawCard, canvasBlob, saveCard, cardName, dur, lagValue, LOAD, runSeatScore, phaseInfo, legendRows, boardLine, timeOf, workMs } from '../resultcard.js';
 
 // ── 순위 파일(한 번만 불러요) ──
@@ -141,7 +142,7 @@ export default {
       ),
     );
     const facts = [];
-    if (sum.rank != null) facts.push(['처음 대기 순서', `${fmt.num(sum.rank + 1)}번째`]);
+    if (sum.rank != null) facts.push(['처음 대기 순서', `${fmt.num(shownRank(sum.rank))}번째`]); // 보이는 순번(실제의 0.6배)
     facts.push(['보안문자 틀림', `${sum.captchaWrong}번`]);
     facts.push(['좌석 누른 횟수', sum.seatMissed > 0 ? `${sum.seatTries}번 · 놓침 ${sum.seatMissed}번` : `${sum.seatTries}번`]);
     const steps = h(
