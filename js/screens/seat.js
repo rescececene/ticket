@@ -6,7 +6,7 @@
 // 시험 계약: 좌석마다 [data-test="seat"][data-seat="F1-2-5"][data-sold="0|1"](화면에 보이는 대로), 고른 좌석엔 [data-mine="1"],
 //   [data-test="next"] 좌석선택완료(고르기 전엔 .is-off), [data-test="back"] ← 구역 다시 고르기 → 'zone',
 //   [data-test="map-refresh"] ↻, [data-test="left-view"] 잔여좌석보기, [data-test="price-view"] 좌석가격보기,
-//   [data-test="more"] 원하는 좌석이 없다면? → 창의 [data-test="modal-zone"] 다른 구역 · [data-test="modal-auto"] 자동배정.
+//   [data-test="more"] 원하는 좌석이 없다면? → 창의 [data-test="modal-zone"] 다른 구역 · [data-test="modal-auto"] 자동배정(→ '이런 거에 의존하지 마세요..ㅠㅠ' 안내만, 배정은 안 해요).
 //   '이미 선택된 좌석입니다.'는 ctx.modal(확인 단추 main).
 // 렉(설계서 '극한의 현장감' 4·5·6·9):
 //   - 지도는 (지금 − chaos.reactionDelay('stale')) 때 모습이에요. 몇 초마다 한꺼번에 툭 바뀌고, 늘 몇 초 늦어요
@@ -394,24 +394,9 @@ export default {
       });
       if (v === 'zone') return ctx.go('zone');
       if (v !== 'auto' || busy) return;
-      busy = true;
+      // 자동배정은 해 주지 않아요 — 직접 고르는 연습(11-26 사용자: "자동 자리 배정 클릭하면 '이런 거에 의존하지 마세요..ㅠㅠ' 띄워 줘")
       ctx.bump('auto');
-      const tapAt = clock.now();
-      const l = ctx.loading('잠시만 기다려 주세요.');
-      const wait = chaos.reactionDelay('confirm');
-      await ctx.sleep(wait);
-      l.close();
-      if (wait > 0) ctx.lag('confirm', wait, 1);
-      const res = sim.autoAssign(s.date, pieceIds, tapAt, clock.now() - tapAt);
-      if (res.ok) {
-        s.seats = res.seats;
-        s.heldAt = clock.now();
-        ctx.go('pay');
-        return;
-      }
-      busy = false;
-      ctx.bump('missed');
-      await failPopup('배정 가능한 좌석이 없습니다.');
+      await ctx.alert('이런 거에 의존하지 마세요..ㅠㅠ');
     });
 
     ctx.on(back, 'click', () => {
