@@ -904,6 +904,12 @@ export const chaos = {
     }
   },
 
+  /** 먹통이 저절로 풀려 [예매하기]가 살아난 때(open.js 가 알려 줘요) — '새로고침해야 열림' 잃은 시간 계산용 */
+  openedNow(at) {
+    const o = state.open;
+    if (o && o.stuck && o.openedAt == null) o.openedAt = at;
+  },
+
   /** 지금 그 사건이 일어날까(event 는 위 목록). */
   roll(event) {
     if (!state.on) return false;

@@ -196,6 +196,8 @@ export default {
     // 서버가 실제로 여는 때(기기 시계 정각보다 늦어요) · '새로고침해야 열리는' 렉
     const unlockAt = s.openAt + Math.max(0, Number(chaos.reactionDelay('unlock')) || 0);
     let stuck = !fromRefresh && !!chaos.roll('openStuck');
+    // 먹통이어도 늦어도 5초 안에는 저절로 풀려요(11-27 사용자: "5초 안에 뜨게 해 줘"). ↻ 를 누르면 그 전에 바로 풀려요.
+    const stuckUntil = s.openAt + 3000 + Math.round(ctx.rng.next() * 2000);
     let openedAt = null; // 단추가 살아난 때
     let pressed = false;
     let reloading = false;
@@ -312,6 +314,10 @@ export default {
       sheet.setReady(true); // 시트 "티켓 예매하기"도 같은 때 살아나요('새로고침해야 열림'이면 ↻ 뒤 같이)
     };
     const tryUnlock = (t) => {
+      if (stuck && !reloading && t >= stuckUntil) {
+        stuck = false;
+        if (typeof chaos.openedNow === 'function') chaos.openedNow(Math.max(t, unlockAt));
+      }
       if (openedAt == null && !reloading && !stuck && t >= unlockAt) openBook(t);
     };
     tryUnlock(clock.now());
