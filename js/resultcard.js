@@ -803,9 +803,9 @@ export async function saveCard(blob, name) {
   return 'downloaded';
 }
 
-/** 파일 이름: 눈송이_예매연습_1126_2015.png */
+/** 파일 이름: 컨갤콘서트_예매연습_1126_2015.png */
 export function cardName(at = Date.now()) {
   const d = new Date(at);
   const p = (n) => String(n).padStart(2, '0');
-  return `눈송이_예매연습_${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.png`;
+  return `컨갤콘서트_예매연습_${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.png`;
 }

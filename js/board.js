@@ -738,7 +738,7 @@ function isIOS() {
 function fileName(at = Date.now()) {
   const d = new Date(at);
   const p = (n) => String(n).padStart(2, '0');
-  return `눈송이_예매연습_${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.png`;
+  return `컨갤콘서트_예매연습_${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.png`;
 }
 
 /** 그림 저장: 아이폰은 공유 창(→ '이미지 저장'), 나머지는 내려받기. */
