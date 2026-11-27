@@ -36,7 +36,7 @@ const NICK_MAX = 10;
 const NICK_OK = /^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9 _]+$/u; // 서버와 같은 규칙(한글·영문·숫자·공백·_)
 const HINT = '한글·영문·숫자 10자까지';
 // 이번 판 기록이 서버에 안 남은 이유(board.js 의 why). 'done'(이미 보낸 판 — 새로고침)은 남은 거라 빠져요.
-const NOT_RECORDED = new Set(['nosid', 'device', 'expired', 'fast', 'notsaved']);
+const NOT_RECORDED = new Set(['nosid', 'device', 'expired', 'fast', 'limit', 'notsaved']); // 'limit' = 그 기기 하루 200판 넘음(서버 v2)
 
 /* ───────── 자기 CSS 한 번만 붙이기 ───────── */
 let cssReady = null;
