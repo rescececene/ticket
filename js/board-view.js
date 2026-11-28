@@ -1,4 +1,4 @@
-// 순위 칸 화면 — 결과 화면 안에 '오늘 · 전체' 순위표를 그려요.
+// 순위 칸 화면 — 결과 화면 안에 '전체' 순위표 하나를 그려요(11-28 사용자 "오늘 순위 없애고 전체 순위로 통일" — 탭 없음).
 // 서버와 주고받기(기록 보내기 · 이름 보내기 · 다시 불러오기)는 js/board.js 몫이고, 여기는 그리기와 이름 입력만 해요.
 // css/board.css 는 이 모듈이 처음 불릴 때 스스로 한 번만 붙여요(index.html 을 안 고쳐도 돼요).
 //
@@ -10,7 +10,7 @@
 //   data  서버 답 그대로 — POST /run/finish · /run/nick 답(saved:false 거절 답 포함), 또는 GET /board 답.
 //         Promise 를 넘기면 기다리는 동안 '불러오고 있어요'를 보여 줘요.
 //         null · 오류 · 순위 목록이 없는 답이면 "순위를 불러오지 못했어요" + [다시 시도] 만 보여 줘요.
-//   opts  ok      이번 판 성공 true · 실패 false (없으면 data 의 today.rank 로 짐작해요)
+//   opts  ok      이번 판 성공 true · 실패 false (없으면 data 의 all.rank · today.rank 로 짐작해요)
 //         nick    지금 내 이름(data 에 nick 이 없을 때 써요)
 //         mySeat  이번 판 좌석 — 글('VIP F4구역 1열 2번') 또는 {grade, zone, row, num}(board.resultFromState(s).seat 그대로).
 //                 내 줄이 목록에 안 보일 때 아래 '내 기록' 줄에 써요
@@ -18,13 +18,12 @@
 //                 새 서버 답이면 그걸로 다시 그려요. true(또는 아무것도 안 돌려줌)면 내 줄 이름만 바꿔요.
 //                 false · null · 오류 · {saved:false} 면 입력칸을 그대로 두고 "이름을 바꾸지 못했어요"를 보여 줘요.
 //         onRetry () => Promise<새 서버 답 | null>   [다시 시도]. 없으면 버튼 없이 글만 보여 줘요.
-//         tab     처음 탭 'today'(기본) | 'all'
 //         rows    접힌 상태에서 보일 줄 수(기본 10). 나머지는 [○명 더 보기]
 //   돌려줌 { el, update(data), destroy() }  — update 에도 Promise 를 넘길 수 있어요.
 //   board.js 와 붙이는 예:
 //     const data = board.finishRun(board.resultFromState(session));   // Promise<순위 data | null>
 //     mountBoard(slot, data, { ok, mySeat: seat, onNick: board.sendNick, onRetry: board.refreshBoard });
-// 시험 계약(data-test): board · board-head · board-note · board-tab(data-tab="today|all") · board-row(data-me="1|0", data-rank) ·
+// 시험 계약(data-test): board · board-head · board-note · board-rate · board-row(data-me="1|0", data-rank) ·
 //   board-pin · board-rename · board-nick-input · board-nick-save · board-nick-cancel · board-nick-hint · board-more ·
 //   board-empty · board-msg · board-loading · board-error · board-retry · board-badge(이름 오른쪽 노란 'admin')
 // 주인 폰 표시: 줄의 badge === 'admin' 이면 이름 바로 오른쪽에 작은 노란 'admin'. 내 줄(me)은 data 맨 위 badge(또는 me.badge)나
@@ -194,6 +193,7 @@ function normalize(d) {
       me: meOf(t.me),
     },
     all: {
+      rank: num(a.rank), // 이번 기록의 전체 등수(finish · nick 답만)
       of: num(a.of) ?? (best ? num(best.of) : null),
       tally: tallyOf(a),
       rows: rowsOf(listAll),
@@ -214,7 +214,6 @@ export function mountBoard(el, data, opts = {}) {
   const st = {
     phase: 'loading', // loading · ready · error
     d: null,
-    tab: o.tab === 'all' ? 'all' : 'today',
     open: false, // [더 보기] 펼침
     edit: null, // { value, err, busy }
     msg: '',
@@ -234,12 +233,12 @@ export function mountBoard(el, data, opts = {}) {
   }
 
   /* 상태 */
-  const okOf = (d) => (typeof o.ok === 'boolean' ? o.ok : typeof d.ok === 'boolean' ? d.ok : d.today.rank != null ? true : null);
+  const okOf = (d) =>
+    typeof o.ok === 'boolean' ? o.ok : typeof d.ok === 'boolean' ? d.ok : d.all.rank != null || d.today.rank != null ? true : null;
   // 이번 판 기록이 안 남았어도 이름은 바꿀 수 있어요(board.js 가 이 기기에 저장 → 다음 판부터 그 이름)
   const canRename = () => typeof o.onNick === 'function' && !!st.d;
-  // [이름 바꾸기]는 '오늘' 탭에만 둬요. 서버는 그 판 + 같은 기기의 오늘 기록 이름만 바꿔서,
-  // '전체' 탭의 다른 날 최고 기록 줄은 바꿔도 옛 이름 그대로라 헷갈려요.
-  const renameHere = () => st.tab === 'today' && canRename();
+  // [이름 바꾸기]: 서버(11-28)가 그 판 + 오늘 최고 + 전체 최고 판(다른 날 기록이어도) 이름을 같이 바꿔서 전체 목록 내 줄도 새 이름이에요
+  const renameHere = () => canRename();
   // 내가 주인 폰인가: 서버 답(맨 위 badge · me.badge) 또는 이 기기에 저장된 'tp-badge'
   const meAdmin = () => (!!st.d && st.d.badge === 'admin') || localAdmin();
 
@@ -265,50 +264,47 @@ export function mountBoard(el, data, opts = {}) {
     draw();
   }
 
-  /* 맨 위 한 줄 — 내 등수 · 실제 예매 시간(크게) · 전체 시간(작은 회색) */
+  /* 맨 위 한 줄 — 전체 등수 · 실제 예매 시간(크게) · 전체 시간(작은 회색)
+   * 이번 판 전체 등수(all.rank = 다른 사람들 전체 최고 기록 사이에서 이번 기록 자리)가 있으면 그것, 없으면 내 전체 최고 기록 자리 */
   function headline(d) {
-    const t = d.today;
-    const okN = t.okCount ?? t.of ?? 0;
-    const triesTxt = t.tries != null ? ` / 도전 ${n0(t.tries)}번` : '';
-    const ok = okOf(d);
-    if (ok === false) return { parts: ['이번엔 실패', `오늘 성공 ${n0(okN)}명${triesTxt}`] };
-    const mine = t.rank != null && d.workMs != null ? { rank: t.rank, ms: d.workMs, total: d.totalMs } : t.me;
-    if (mine) {
-      const parts = [`오늘 ${n0(Math.max(t.of ?? okN, mine.rank))}명 중 ${n0(mine.rank)}등`, `실제 ${dur(mine.ms)}`];
-      if (mine.total != null) parts.push({ text: `전체 ${dur(mine.total)}`, cls: 'is-sub' });
-      return { parts };
-    }
+    const a = d.all;
+    const okN = a.of ?? 0;
+    const triesTxt = a.tally ? ` / 도전 ${n0(a.tally.tries)}번` : '';
     const note = d.saved === false && NOT_RECORDED.has(d.why) ? '이번 기록은 순위에 남지 않았어요.' : '';
-    return { parts: [`오늘 성공 ${n0(okN)}명${triesTxt}`], note };
+    const ok = okOf(d);
+    if (ok === false) return { parts: ['이번엔 실패', `전체 성공 ${n0(okN)}명${triesTxt}`], note };
+    const mine = a.rank != null && d.workMs != null ? { rank: a.rank, ms: d.workMs, total: d.totalMs } : a.me;
+    if (mine) {
+      const parts = [`전체 ${n0(Math.max(okN, mine.rank))}명 중 ${n0(mine.rank)}등`, `실제 ${dur(mine.ms)}`];
+      if (mine.total != null) parts.push({ text: `전체 ${dur(mine.total)}`, cls: 'is-sub' });
+      return { parts, note };
+    }
+    return { parts: [`전체 성공 ${n0(okN)}명${triesTxt}`], note };
   }
 
-  /* 예매 성공률 한 줄(탭마다: 오늘 · 전체) — "오늘 예매 성공률 38% · 도전 87번 · 성공 33번" */
+  /* 예매 성공률 한 줄 — "전체 예매 성공률 35% · 도전 268번 · 성공 95번" */
   function rateEl(d) {
-    const tl = st.tab === 'all' ? d.all.tally : d.today.tally;
+    const tl = d.all.tally;
     if (!tl) return null;
-    const when = st.tab === 'all' ? '전체' : '오늘';
     const pct = tl.tries > 0 ? `${Math.round((tl.okRuns / tl.tries) * 100)}%` : '–';
-    const p = h('p', { class: 'bd-rate', 'data-test': 'board-rate', 'data-tab': st.tab });
-    [h('span', { class: 'bd-rate-main' }, `${when} 예매 성공률 `, h('b', null, pct)), `도전 ${n0(tl.tries)}번`, `성공 ${n0(tl.okRuns)}번`].forEach((part, i) => {
+    const p = h('p', { class: 'bd-rate', 'data-test': 'board-rate' });
+    [h('span', { class: 'bd-rate-main' }, '전체 예매 성공률 ', h('b', null, pct)), `도전 ${n0(tl.tries)}번`, `성공 ${n0(tl.okRuns)}번`].forEach((part, i) => {
       if (i) p.append(' · ');
       p.append(typeof part === 'string' ? h('span', { class: 'bd-rate-part' }, part) : part);
     });
     return p;
   }
 
-  /* 내 줄이 목록에 안 보일 때 아래에 붙이는 줄 */
+  /* 내 줄이 목록에 안 보일 때 아래에 붙이는 줄(목록은 사람마다 전체 최고 기록이라 '내 최고 기록') */
   function pinFor(d, all, view) {
     if (view.some((r) => r.me)) return null;
-    const cap = st.tab === 'all' ? '내 최고 기록' : '내 기록';
+    const cap = '내 최고 기록';
     const hidden = all.find((r) => r.me);
     if (hidden) return { ...hidden, cap };
-    if (st.tab === 'today') {
-      if (okOf(d) !== false && d.today.rank != null && d.workMs != null) {
-        return { rank: d.today.rank, nick: st.nick, ms: d.workMs, total: d.totalMs, seat: seatText(o.mySeat), me: true, cap };
-      }
-      if (d.today.me) return { rank: d.today.me.rank, nick: st.nick, ms: d.today.me.ms, total: d.today.me.total, seat: '', me: true, cap };
-    } else if (d.all.me) {
-      return { rank: d.all.me.rank, nick: st.nick, ms: d.all.me.ms, total: d.all.me.total, seat: '', me: true, cap };
+    if (d.all.me) {
+      // 이번 판이 내 최고 기록이면 이번 판 좌석도 같이
+      const thisRun = d.all.rank != null && d.workMs != null && d.workMs === d.all.me.ms;
+      return { rank: d.all.me.rank, nick: st.nick, ms: d.all.me.ms, total: d.all.me.total, seat: thisRun ? seatText(o.mySeat) : '', me: true, cap };
     }
     // 순위에 기록이 없어도 이름은 바꿀 수 있게(다음 판부터 그 이름으로 남아요)
     if (renameHere() && st.nick) return { rank: null, nick: st.nick, ms: null, total: null, seat: '', me: true, cap: '내 이름', bare: true };
@@ -427,42 +423,15 @@ export function mountBoard(el, data, opts = {}) {
       head.append(h('span', { class: `bd-head-part${sub && sub.cls ? ` ${sub.cls}` : ''}` }, sub ? sub.text : p));
     });
 
-    const tabs = h(
-      'div',
-      { class: 'bd-tabs', role: 'tablist', 'aria-label': '순위 기간' },
-      [
-        ['today', '오늘'],
-        ['all', '전체'],
-      ].map(([k, label]) =>
-        h(
-          'button',
-          {
-            type: 'button',
-            role: 'tab',
-            class: 'bd-tab',
-            id: `bd-tab-${k}`,
-            'data-test': 'board-tab',
-            'data-tab': k,
-            'aria-selected': String(st.tab === k),
-            'aria-controls': 'bd-panel',
-            tabindex: st.tab === k ? '0' : '-1',
-            onclick: () => pickTab(k),
-            onkeydown: tabKeys,
-          },
-          label,
-        ),
-      ),
-    );
-
-    const all = st.tab === 'today' ? d.today.rows : d.all.rows;
+    const all = d.all.rows;
     const view = st.open ? all : all.slice(0, shown);
-    const panel = h('div', { class: 'bd-panel', id: 'bd-panel', role: 'tabpanel', 'aria-labelledby': `bd-tab-${st.tab}` });
+    const panel = h('div', { class: 'bd-panel', id: 'bd-panel' });
     const rate = rateEl(d);
     if (rate) panel.append(rate);
     if (all.length) {
-      panel.append(h('ol', { class: 'bd-list' }, view.map(rowEl)));
+      panel.append(h('ol', { class: 'bd-list', 'aria-label': '전체 순위' }, view.map(rowEl)));
     } else {
-      panel.append(h('p', { class: 'bd-empty', 'data-test': 'board-empty' }, st.tab === 'today' ? '아직 오늘 성공한 사람이 없어요.' : '아직 성공한 사람이 없어요.'));
+      panel.append(h('p', { class: 'bd-empty', 'data-test': 'board-empty' }, '아직 성공한 사람이 없어요.'));
     }
     if (all.length > shown) {
       panel.append(
@@ -481,7 +450,6 @@ export function mountBoard(el, data, opts = {}) {
     return [
       head,
       hl.note ? h('p', { class: 'bd-note', 'data-test': 'board-note' }, hl.note) : null,
-      tabs,
       panel,
       st.msg ? h('p', { class: 'bd-msg', 'data-test': 'board-msg', role: 'status' }, st.msg) : null,
     ].filter(Boolean);
@@ -489,13 +457,7 @@ export function mountBoard(el, data, opts = {}) {
 
   function draw(focus = null) {
     if (!alive) return;
-    const act = document.activeElement;
-    const keepTab = focus === 'tab' || (act && root.contains(act) && act.getAttribute('data-test') === 'board-tab');
     root.replaceChildren(...build());
-    if (keepTab) {
-      const t = root.querySelector(`[data-test="board-tab"][data-tab="${st.tab}"]`);
-      if (t) t.focus({ preventScroll: true });
-    }
     if (st.edit && !st.edit.busy) {
       const inp = root.querySelector('[data-test="board-nick-input"]');
       if (inp && focus === 'input') {
@@ -516,23 +478,6 @@ export function mountBoard(el, data, opts = {}) {
   }
 
   /* 하는 일 */
-  function pickTab(k) {
-    if (st.tab === k) return;
-    st.tab = k;
-    st.open = false;
-    st.edit = null;
-    st.msg = '';
-    draw('tab');
-  }
-
-  function tabKeys(ev) {
-    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight' || ev.key === 'Home' || ev.key === 'End') {
-      ev.preventDefault();
-      const k = ev.key === 'Home' ? 'today' : ev.key === 'End' ? 'all' : st.tab === 'today' ? 'all' : 'today';
-      pickTab(k);
-    }
-  }
-
   function toggleMore() {
     st.open = !st.open;
     st.edit = null;

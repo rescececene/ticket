@@ -5,7 +5,7 @@
 //   await saveCard(canvas, '파일이름.png')                              // 아이폰은 공유 창(사진에 저장), 나머지는 내려받기
 //   seatRank('F1-2-5') → { score, label, topPct }                      // 잡은 자리가 얼마나 좋은 자리인가
 //   reasonInfo('timeout') → { kind: 'timeout', text: '좌석 선택 시간 8분이 지났어요' }  // 실패 이유 → 쉬운 말
-//   순위를 받으면 sum.board = finishRun 결과({ today: { rank, of } … }) → drawCard 가 '오늘 ○명 중 ○등' 한 줄을 넣어요.
+//   순위를 받으면 sum.board = finishRun 결과({ all: { rank, of } … }) → drawCard 가 '전체 ○명 중 ○등' 한 줄을 넣어요.
 //
 // 바깥 파일을 하나도 안 불러요(글꼴도 기기 기본). 그림은 이 기기 안에서만 만들어요.
 
@@ -377,15 +377,16 @@ export function summarize(s, { labels = {}, store = null } = {}) {
   };
 }
 
-/** 순위 서버 답 → '오늘 ○명 중 ○등' (성공한 판이고 순위를 받았을 때만, 아니면 ''). */
+/** 순위 서버 답 → '전체 ○명 중 ○등' (성공한 판이고 이번 판 전체 등수 all.rank 를 받았을 때만, 아니면 '').
+ *  11-28 '오늘' 순위를 없애고 전체 순위 하나로 통일했어요. */
 export function boardLine(sum) {
-  const t = sum && sum.ok && sum.board && sum.board.today;
-  if (!t) return '';
-  const rank = Number(t.rank);
-  const of = Number(t.of);
+  const a = sum && sum.ok && sum.board && sum.board.all;
+  if (!a || a.rank == null) return '';
+  const rank = Number(a.rank);
+  const of = Number(a.of);
   if (!Number.isFinite(rank) || rank < 1) return '';
-  if (Number.isFinite(of) && of >= rank) return `오늘 ${of.toLocaleString('ko-KR')}명 중 ${rank.toLocaleString('ko-KR')}등`;
-  return `오늘 ${rank.toLocaleString('ko-KR')}등`;
+  if (Number.isFinite(of) && of >= rank) return `전체 ${of.toLocaleString('ko-KR')}명 중 ${rank.toLocaleString('ko-KR')}등`;
+  return `전체 ${rank.toLocaleString('ko-KR')}등`;
 }
 
 // ── 결과 이미지(캔버스) ──────────────────────────────────────

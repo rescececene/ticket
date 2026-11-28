@@ -10,7 +10,7 @@
 // 순위: js/board.js(isOn · resultFromState · finishRun · sendNick · refreshBoard · copyResultImage · canCopyImage)와
 //   js/board-view.js(mountBoard)를 따로 불러요(import()). 못 불러오거나 board.isOn() 이 false 면(시험 주소 등) 순위 칸을 숨겨요.
 //   공유 단추는 하나 — board.copyResultImage(복사가 안 되는 브라우저면 그 함수가 저장해 줘요). board.js 가 없으면 예전처럼 저장.
-//   순위(오늘 등수)를 받으면 결과 이미지를 다시 그려 '오늘 ○명 중 ○등' 한 줄을 넣어요.
+//   순위(전체 등수)를 받으면 결과 이미지를 다시 그려 '전체 ○명 중 ○등' 한 줄을 넣어요(11-28 오늘 순위 없앰).
 
 import { shownRank } from '../sim.js';
 import { summarize, drawCard, canvasBlob, saveCard, cardName, dur, lagValue, LOAD, runSeatScore, phaseInfo, legendRows, boardLine, timeOf, workMs } from '../resultcard.js';
@@ -39,8 +39,8 @@ function canCopy(board) {
   }
 }
 
-/** 순위 서버 답에 이번 판 오늘 등수가 있나. */
-const hasRank = (data) => !!(data && data.today && Number.isFinite(Number(data.today.rank)) && Number(data.today.rank) >= 1);
+/** 순위 서버 답에 이번 판 전체 등수(all.rank)가 있나 — 11-28 '오늘' 순위 없앰. */
+const hasRank = (data) => !!(data && data.all && data.all.rank != null && Number.isFinite(Number(data.all.rank)) && Number(data.all.rank) >= 1);
 
 export default {
   mount(el, ctx) {
@@ -259,9 +259,9 @@ export default {
     // ── 순위: 기록 보내기(한 판에 한 번 — board.js 가 지켜요) → 순위 칸(board-view.js) ──
     const takeRank = (data) => {
       if (!ctx.alive() || !sum.ok || !hasRank(data)) return;
-      const prev = sum.board && sum.board.today;
-      if (prev && prev.rank === data.today.rank && prev.of === data.today.of) return;
-      sum.board = data; // 결과 이미지에 '오늘 ○명 중 ○등'
+      const prev = sum.board && sum.board.all;
+      if (prev && prev.rank === data.all.rank && prev.of === data.all.of) return;
+      sum.board = data; // 결과 이미지에 '전체 ○명 중 ○등'
       blob = null;
       renderSoon();
     };

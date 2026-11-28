@@ -36,7 +36,9 @@
 //     nick, nickChanged,   서버에 저장된 이름 · 서버가 이름을 고쳤나(비속어면 '익명' + 4자리)
 //     today: { rank, of, tries, okCount, okRuns },   rank: 오늘 이번 기록 등수(기록 안 됐거나 실패면 null)
 //                                            of = okCount: 오늘 성공한 사람 수 · tries: 오늘 도전 수 · okRuns: 오늘 성공한 판 수(옛 서버면 null)
-//     all: { tries, okRuns, okCount, of },    전체 도전 수 · 성공한 판 수 · 성공한 사람 수(옛 서버면 null) — 예매 성공률 = okRuns / tries
+//     all: { tries, okRuns, okCount, of, rank },    전체 도전 수 · 성공한 판 수 · 성공한 사람 수(옛 서버면 null) — 예매 성공률 = okRuns / tries
+//                                            rank: 이번 기록의 전체 등수(다른 사람들 전체 최고 기록 사이 · 실패 · 기록 안 됨 · GET /board 면 null)
+//                                            11-28 '오늘' 순위를 없애고 화면은 전체 순위 하나만 써요(today 는 서버가 계속 줘요)
 //     best: { total_ms, work_ms, rank_all, of } | null,  이 기기의 전체 최고 기록 · 전체 등수 · 전체 사람 수
 //     top: { today: [줄], all: [줄] },                 사람(기기)마다 최고 기록 하나씩(실제 예매 시간 순서), 최대 30줄
 //     badge }        이 기기의 표시 'admin' | null — 서버 답(맨 위 badge · me.badge) 또는 이 기기에 저장된 'tp-badge'
@@ -384,7 +386,7 @@ function fromRun(d, from, ok) {
     nick: text(d.nick, 20) || null,
     nickChanged: d.nickChanged === true,
     today: { rank: pos(t.rank), of: count(t.of ?? t.okCount), tries: count(t.tries), okCount: count(t.okCount ?? t.of), okRuns: countOrNull(t.okRuns) },
-    all: tallyOut(obj(d.all)),
+    all: { ...tallyOut(obj(d.all)), rank: pos(obj(d.all).rank) },
     best: bestOut(b, b.rank_all),
     top: { today: rowsOut(top.today), all: rowsOut(top.all) },
     badge: mineBadge(d.badge),
@@ -406,7 +408,7 @@ function fromBoard(d, { why = null, ok = null } = {}) {
     nick: getNick(),
     nickChanged: false,
     today: { rank: null, of: count(t.of ?? t.okCount), tries: count(t.tries), okCount: count(t.okCount ?? t.of), okRuns: countOrNull(t.okRuns) },
-    all: tallyOut(a),
+    all: { ...tallyOut(a), rank: null },
     best: bestOut({ ...meAll, of: a.of }, meAll.rank),
     top: { today: rowsOut(t.top), all: rowsOut(a.top) },
     badge: mineBadge(badgeOf(obj(t.me).badge) || meAll.badge),
