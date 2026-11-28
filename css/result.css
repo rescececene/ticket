@@ -599,6 +599,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 내 최고 기록 '실제 ○ (전체 ○)' — 두 조각 사이에서만 줄이 바뀌어요 */
+.screen-result .rs-best-work,
+.screen-result .rs-best-all {
+  white-space: nowrap;
+}
+
+.screen-result .rs-best-all {
+  color: #636366;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .screen-result .rs-muted {
   margin-top: 10px;
   color: var(--ink-3);
@@ -646,7 +658,7 @@
 
 .screen-result .rs-note {
   margin: 4px 16px 0;
-  color: var(--ink-3);
+  color: #636366; /* '연습이에요' 안내 — 대비 4.5:1 넘게(예전 --ink-3 #8a8d94 는 2.9:1) */
   font-size: 14px;
   line-height: 1.5;
   text-align: center;

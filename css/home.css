@@ -118,7 +118,9 @@
 }
 
 .screen-home .hm-best > span {
+  flex: none;
   color: #6f6f6f;
+  white-space: nowrap;
 }
 
 .screen-home .hm-best > b {
@@ -127,8 +129,25 @@
   font-weight: 700;
 }
 
+/* '실제 ○ (전체 ○)' — 좁은 화면에서는 두 조각 사이에서만 줄이 바뀌어요 */
+.screen-home .hm-best > b {
+  min-width: 0;
+  text-align: right;
+}
+
+.screen-home .hm-best .hm-best-work {
+  white-space: nowrap;
+}
+
+.screen-home .hm-best .hm-best-all {
+  color: #636366;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .screen-home .hm-best > b.hm-none {
-  color: #a3a3a3;
+  color: #636366; /* 회색 바탕(--bg-gray)에서도 대비 4.5:1 넘게(예전 #a3a3a3 은 2.2:1) */
   font-size: 15px;
   font-weight: 500;
 }
@@ -150,7 +169,7 @@
 
 .screen-home .hm-foot {
   margin-top: 14px;
-  color: var(--text-3);
+  color: #636366; /* '연습이에요' 안내 — 대비 4.5:1 넘게(예전 --text-3 #a3a3a3 은 2.5:1) */
   font-size: 13px;
   line-height: 19px;
   text-align: center;

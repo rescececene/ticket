@@ -101,6 +101,15 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* 멈춘 동안은 화면 움직임도 같이 멈춰요(진짜 멈춘 앱처럼 — 사례 26). 풀리면(class 를 떼면) 그 자리부터 다시 움직여요.
+   #app 은 위 띠·화면·창(#layer)을 다 담고 있어요. */
+#app.cx-frozen *,
+#app.cx-frozen *::before,
+#app.cx-frozen *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+
 /* ── '접속자가 많아…' 알림창 ───────────────────────────────
    모양은 base.css 의 알림창(.modal) 그대로예요. 다른 창이 떠 있어도 이 창이 맨 앞이에요(JS 가 목록 맨 앞에도 넣어요). */
 .modal-back.cx-notice-back {

@@ -2,14 +2,19 @@
 // 사생활 보호 창처럼 저장이 막혀 있으면 조용히 메모리에만 두고, 앱은 그대로 돌아가요.
 //
 // 한 판 기록(run) 모양 — 처음 화면(최고 기록)과 결과 화면이 같이 써요:
-//   { v: 1, at: 저장한 실제 시각(ms), diff, ok, reason,
+//   { v: 2, at: 저장한 실제 시각(ms), diff, ok, reason,
 //     totalMs: 오픈 → 끝까지,  lateMs: 예매하기 누른 늦음,  rank: 처음 대기 순번,
 //     queueMs, dateMs, captchaMs, zoneMs, seatMs, payMs: 화면별 머문 시간,
-//     lagMs: 화면이 넘어갈 때 렉으로 기다린 시간 합,
+//     lagMs: 렉으로 잃은 시간 합 = lags 의 ms 합(순위 서버에 보내는 값과 같아요),
+//     loadMs: 그중 화면이 넘어갈 때 기다린 시간 합(참고용),
 //     lags: { 렉 종류: { ms, n } } (어디서 몇 초 잃었는지 — chaos.labels 로 이름),
+//     srv: { work, total } — 순위 서버가 이 판을 저장하고 잰 시간(받았을 때만 · 결과 화면이 적어요). 있으면 이 값을 보여요,
 //     captchaWrong, seatTries, seatMissed, count: 1 | 2,
 //     date: '0219', zone: 'F1', seats: ['F1-2-5', 'F1-2-6'], seatLabels: ['F1구역 2열 5번', …], adjacent: 2장이 붙은 자리(연석)인가 }
-// 최고 기록 = 성공한 판 가운데 실제 예매 시간(전체 − 렉)이 가장 짧은 판(난이도별 하나). 순위 서버와 같은 기준이에요.
+//   v: 1(11-28 전) 판은 lagMs 가 '화면 넘어갈 때 기다린 시간'뿐이었어요 → 지우지 않고, 읽을 때 저장된 lags 로 다시 셈해요
+//   (lags 가 없거나 모양이 이상하면 예전 lagMs 그대로).
+// 실제 예매 시간 = 전체 − 렉(뺄 수 있는 렉은 전체의 60% · 전체 − 10초까지). 순위 서버와 같은 식이에요.
+// 최고 기록 = 성공한 판 가운데 실제 예매 시간이 가장 짧은 판(난이도별 하나, 같으면 먼저 한 판). 읽을 때마다 이 기준으로 다시 골라요.
 
 const PREFIX = 'tp-ticket:';
 const memory = new Map();
@@ -49,19 +54,66 @@ function removeRaw(key) {
 
 const ms = (v) => (Number.isFinite(v) ? Math.round(v) : 0);
 
-/** a 가 b 보다 좋은 기록인가. */
-/** 실제 예매 시간(ms) = 전체 − 렉으로 잃은 시간. 순위 서버·resultcard.js workMs 와 같은 식(렉은 전체의 80% · 전체 − 10초까지만). */
-export function runWork(r) {
-  const t = Math.max(0, Math.round(Number(r && r.totalMs) || 0));
-  const lag = Math.max(0, Math.round(Number(r && r.lagMs) || 0));
-  return t - Math.max(0, Math.min(lag, Math.floor((t * 4) / 5), t - 10000));
+const WORK_MIN_MS = 10000; // 렉을 빼도 실제 예매 시간은 이보다 짧아지지 않아요(전체가 이보다 길 때)
+
+/** 렉으로 뺄 수 있는 시간(ms): 렉 그대로, 다만 전체의 60% · (전체 − 10초)를 넘지 않아요(0 아래면 0). 순위 서버 lagOff 와 같은 식. */
+export function lagOff(totalMs, lagMs) {
+  const t = Math.max(0, Math.round(Number(totalMs) || 0));
+  const lag = Math.max(0, Math.round(Number(lagMs) || 0));
+  return Math.max(0, Math.min(lag, Math.floor((t * 3) / 5), t - WORK_MIN_MS));
 }
 
-export function isBetter(a, b) {
-  if (!a || !a.ok) return false;
-  if (!b || !b.ok) return true;
-  return runWork(a) < runWork(b);
+/** 실제 예매 시간(ms) = 전체 − 뺄 수 있는 렉. 결과 화면·결과 이미지(resultcard.js workMs)도 이 함수를 써요. */
+export function workOf(totalMs, lagMs) {
+  const t = Math.max(0, Math.round(Number(totalMs) || 0));
+  return t - lagOff(t, lagMs);
 }
+
+/** 렉 목록 { 종류: { ms, n } } → 잃은 시간 합(ms). 순위 서버에 보내는 값(board.js lagTotal)과 같아요. 목록 모양이 아니면 null. */
+export function lagSum(lags) {
+  if (!lags || typeof lags !== 'object' || Array.isArray(lags)) return null;
+  let sum = 0;
+  for (const v of Object.values(lags)) {
+    const n = Number(v && v.ms);
+    if (Number.isFinite(n) && n > 0) sum += n;
+  }
+  return Math.round(sum);
+}
+
+/** 한 판 기록 → { work: 실제 예매 시간, total: 전체 시간 }(ms) | null(시간을 모르는 판).
+ *  순위 서버가 잰 값(srv)이 있으면 그걸(순위 칸과 같은 숫자), 없으면 이 기기에서 잰 전체 − 렉(lags 합으로 다시 셈). */
+export function runTimes(r) {
+  if (!r || typeof r !== 'object') return null;
+  const sv = r.srv;
+  if (sv && typeof sv === 'object') {
+    const total = Math.round(Number(sv.total));
+    const work = Math.round(Number(sv.work));
+    if (Number.isFinite(total) && Number.isFinite(work) && total > 0 && work >= 0 && work <= total) return { work, total };
+  }
+  const total = Number(r.totalMs);
+  if (!Number.isFinite(total) || total <= 0) return null;
+  let lag = lagSum(r.lags);
+  if (lag == null) lag = Number.isFinite(Number(r.lagMs)) ? Math.max(0, Number(r.lagMs)) : 0; // 아주 옛 판: 예전 값 그대로
+  return { work: workOf(total, lag), total: Math.round(total) };
+}
+
+/** 실제 예매 시간(ms) — 시간을 모르는 판은 Infinity(최고 기록이 될 수 없어요). */
+export function runWork(r) {
+  const t = runTimes(r);
+  return t ? t.work : Infinity;
+}
+
+/** a 가 b 보다 좋은 기록인가(성공 · 실제 예매 시간이 더 짧음. 같으면 b 가 앞). */
+export function isBetter(a, b) {
+  const ta = a && a.ok === true ? runTimes(a) : null;
+  if (!ta) return false;
+  const tb = b && b.ok === true ? runTimes(b) : null;
+  if (!tb) return true;
+  return ta.work < tb.work;
+}
+
+/** 같은 판인가(저장 시각 · 난이도 · 전체 시간이 같으면). */
+const sameRun = (a, b) => !!a && !!b && typeof a === 'object' && typeof b === 'object' && a.at === b.at && a.diff === b.diff && a.totalMs === b.totalMs;
 
 export const store = {
   /** 값 읽기(JSON). 없거나 깨졌으면 fallback. */
@@ -105,26 +157,63 @@ export const store = {
     return diff ? all.filter((r) => r && r.diff === diff) : all;
   },
 
-  /** 난이도별 최고 기록(run) | null. */
+  /** 난이도별 최고 기록(run) | null. 최고 기록 칸(best-2)과 지난 판들(runs-2) 가운데 실제 예매 시간이 가장 짧은 성공 판을
+   *  읽을 때마다 다시 골라요(예전 기준으로 골라 둔 판도 새 기준으로 다시 봐요). */
   best(diff) {
-    const b = store.get(BEST_KEY, {});
-    return (b && typeof b === 'object' && b[diff]) || null;
+    const all = store.get(BEST_KEY, {});
+    let top = all && typeof all === 'object' && !Array.isArray(all) && all[diff] && typeof all[diff] === 'object' ? all[diff] : null;
+    if (top && !(top.ok === true && runTimes(top))) top = null;
+    const runs = store.runs(diff);
+    for (let i = runs.length - 1; i >= 0; i--) if (isBetter(runs[i], top)) top = runs[i]; // 오래된 판부터 — 같으면 먼저 한 판
+    return top;
   },
 
-  /** 한 판을 저장해요. → { isBest: 새 최고 기록인가, best: 지금 최고 기록, prev: 전 최고 기록 } */
+  /** 한 판을 저장해요. → { isBest: 새 최고 기록인가, best: 지금 최고 기록, prev: 전 최고 기록, run: 저장한 판 } */
   saveRun(run) {
+    const prev = store.best(run.diff); // 저장 전, 지금 기준으로 다시 고른 최고 기록
     const runs = store.runs();
     runs.unshift(run);
     store.set(RUNS_KEY, runs.slice(0, MAX_RUNS));
-    const all = store.get(BEST_KEY, {});
-    const bestAll = all && typeof all === 'object' ? all : {};
-    const prev = bestAll[run.diff] || null;
     const isBest = isBetter(run, prev);
-    if (isBest) {
-      bestAll[run.diff] = run;
+    const top = isBest ? run : prev;
+    const all = store.get(BEST_KEY, {});
+    const bestAll = all && typeof all === 'object' && !Array.isArray(all) ? all : {};
+    // 최고 기록 칸이 지금 기준의 최고 기록과 다르면(새 기록 · 예전 기준으로 골라 뒀던 판) 바꿔 적어요 — 30판 밖으로 밀려나도 남게
+    if (top && !sameRun(bestAll[run.diff], top)) {
+      bestAll[run.diff] = top;
       store.set(BEST_KEY, bestAll);
     }
-    return { isBest, best: isBest ? run : prev, prev };
+    return { isBest, best: top, prev, run };
+  },
+
+  /** 순위 서버가 이 판(저장 시각 at · 난이도)을 저장하고 잰 시간을 적어 둬요 — 처음 화면·결과 화면 '내 최고 기록'이 순위 칸과 같은 숫자가 돼요.
+   *  → 지금 최고 기록(run) | null. 값이 이상하면 아무것도 안 바꿔요. */
+  setServerTime(at, diff, { work, total } = {}) {
+    const w = Math.round(Number(work));
+    const t = Math.round(Number(total));
+    if (!Number.isFinite(w) || !Number.isFinite(t) || t <= 0 || w < 0 || w > t) return store.best(diff);
+    const srv = { work: w, total: t };
+    const runs = store.runs();
+    let hit = false;
+    for (const r of runs) {
+      if (r && typeof r === 'object' && r.at === at && r.diff === diff) {
+        r.srv = srv;
+        hit = true;
+      }
+    }
+    if (hit) store.set(RUNS_KEY, runs);
+    const all = store.get(BEST_KEY, {});
+    const bestAll = all && typeof all === 'object' && !Array.isArray(all) ? all : null;
+    if (bestAll && bestAll[diff] && typeof bestAll[diff] === 'object' && bestAll[diff].at === at) {
+      bestAll[diff].srv = srv;
+      store.set(BEST_KEY, bestAll);
+    }
+    return store.best(diff);
+  },
+
+  /** 한 판 기록 → { work, total } | null (runTimes 와 같아요 — 화면들이 ctx.store.times 로 써요). */
+  times(run) {
+    return runTimes(run);
   },
 
   /** 지금까지 몇 판 했고 몇 판 성공했나(이 기기, 최근 30판 안에서). diff 를 주면 그 난이도만. → { runs, wins } */
@@ -154,8 +243,9 @@ export const store = {
     const t = session.time || {};
     const L = session.log || {};
     const o = session.outcome || {};
+    const lags = session.lags && typeof session.lags === 'object' && !Array.isArray(session.lags) ? session.lags : {};
     return {
-      v: 1,
+      v: 2,
       at: Date.now(),
       diff: session.diff,
       ok: !!o.ok,
@@ -169,8 +259,9 @@ export const store = {
       zoneMs: ms(t.zone),
       seatMs: ms(t.seat),
       payMs: ms(t.pay),
-      lagMs: ms(session.lagMs),
-      lags: session.lags && typeof session.lags === 'object' ? session.lags : {},
+      lagMs: lagSum(lags) || 0, // 렉 합 — 순위 서버에 보내는 값과 같아요
+      loadMs: ms(session.lagMs), // 그중 화면 넘어갈 때 기다린 시간
+      lags,
       captchaWrong: (L.captcha && L.captcha.wrong) || 0,
       seatTries: (L.seat && L.seat.tries) || 0,
       seatMissed: (L.seat && L.seat.missed) || 0,

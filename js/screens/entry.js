@@ -73,6 +73,26 @@ function wait(ms, signal) {
   });
 }
 
+/** 지금 상태가 화면에 한 번 그려진 다음 프레임까지 기다려요(rAF 두 번). 배치를 억지로 다시 재지 않아요(싼 폰 끊김).
+ *  화면이 숨어 있으면(그림이 안 그려져요) 바로 가요. 혹시 rAF 가 끝내 안 오면 1초(실제 시간) 뒤 그냥 가요. */
+function nextPaint() {
+  return new Promise((resolve) => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      resolve();
+      return;
+    }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(id);
+      resolve();
+    };
+    const id = setTimeout(finish, 1000);
+    requestAnimationFrame(() => requestAnimationFrame(finish));
+  });
+}
+
 function el(tag, cls, text) {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
@@ -85,7 +105,7 @@ function logo() {
   const box = el('div', 'en-logo');
   box.setAttribute('role', 'img');
   box.setAttribute('aria-label', '2027 아이돌 컨텐츠 갤러리 콘서트 [겨울 : 눈송이] 인 서울');
-  box.append(el('span', 'en-logo-top', '2027 아이돌 컨텐츠 갤러리 콘서트'), el('span', 'en-logo-main', '겨울 : 눈송이'), el('span', 'en-logo-sub', 'IN SEOUL'));
+  box.append(el('span', 'en-logo-top', '2027 아이돌 컨텐츠 갤러리 콘서트'), el('span', 'en-logo-main', '겨울 : 눈송이'), el('span', 'en-logo-sub', '인 서울'));
   for (const c of box.children) c.setAttribute('aria-hidden', 'true');
   return box;
 }
@@ -161,9 +181,10 @@ export async function runEntryTransition(root, opts = {}) {
     return false;
   };
 
-  // ① 이동 화면 — 그린 다음 프레임부터 차기 시작해요(처음 0% 가 보이게)
+  // ① 이동 화면 — 0% 막대가 한 번 그려진 다음 프레임부터 차기 시작해요(처음 0% 가 보이게)
   cover.dataset.step = 'move';
-  void move.fill.offsetWidth;
+  await nextPaint();
+  if (signal && signal.aborted) return stop();
   const run = Math.max(0, aMs - stallMs);
   if (hasStall) {
     const t1 = run * stallAt;

@@ -255,10 +255,10 @@
   border-radius: 50%;
 }
 
-/* 고를 수 있는 날(19 · 20 · 21): 검정(조금 굵게), 일요일은 빨강 */
+/* 고를 수 있는 날(19 · 20 · 21): 검정 굵은 글씨(실제 캡처처럼 700), 일요일은 빨강 */
 .screen-date button.dt-day {
   color: #111111;
-  font-weight: 500;
+  font-weight: 700;
   cursor: pointer;
 }
 

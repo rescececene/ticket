@@ -11,6 +11,7 @@
 
 import { ZONES, SEATS, STAGE, zoneById, parseSeatId, seatById, seatLabel } from './hall.js';
 import { SHOW, GRADES } from './show.js';
+import { workOf, runTimes } from './store.js';
 
 // ── 잡은 자리 좋은 정도 ───────────────────────────────────────
 // 설계서 '명당 점수'(1 이 가장 좋음): 같은 묶음 안에서는 앞 열일수록 높아요.
@@ -283,12 +284,23 @@ export function dur(ms) {
   return `${m}분 ${rest < 10 ? '0' : ''}${rest.toFixed(1)}초`;
 }
 
-/** 실제 예매 시간(ms) = 전체 − 렉으로 잃은 시간. 순위 서버와 같은 식이에요:
- *  뺄 수 있는 렉은 전체의 80% · (전체 − 10초)까지만(0 아래면 0). 대기열에서 기다린 시간은 렉이 아니라 그대로 들어가요. */
+/** 실제 예매 시간(ms) = 전체 − 렉으로 잃은 시간. 순위 서버와 같은 식이에요(store.js workOf 하나를 같이 써요):
+ *  뺄 수 있는 렉은 전체의 60% · (전체 − 10초)까지만(0 아래면 0). 대기열에서 기다린 시간은 렉이 아니라 그대로 들어가요. */
 export function workMs(totalMs, lagMs) {
-  const t = Math.max(0, Math.round(Number(totalMs) || 0));
-  const lag = Math.max(0, Math.round(Number(lagMs) || 0));
-  return t - Math.max(0, Math.min(lag, Math.floor((t * 4) / 5), t - 10000));
+  return workOf(totalMs, lagMs);
+}
+
+/** 내 최고 기록 글 조각 — 처음 화면·결과 화면·결과 이미지가 같은 글: { work: '실제 45.1초', total: '(전체 1분 27.2초)' } | null(시간을 모르는 판).
+ *  화면에서는 두 조각 사이에서만 줄이 바뀌게 따로 감싸요. */
+export function bestParts(run) {
+  const t = runTimes(run);
+  return t ? { work: `실제 ${dur(t.work)}`, total: `(전체 ${dur(t.total)})` } : null;
+}
+
+/** 내 최고 기록 한 줄: '실제 45.1초 (전체 1분 27.2초)'. 시간을 모르면 ''. */
+export function bestText(run) {
+  const p = bestParts(run);
+  return p ? `${p.work} ${p.total}` : '';
 }
 
 /** 결과 화면·결과 이미지에 보일 시간 { work: 실제 예매 시간, total: 전체 시간 }.
@@ -394,7 +406,7 @@ const FONT = '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif
 const C = {
   ink: '#111214',
   ink2: '#4f535e',
-  ink3: '#8b9099',
+  ink3: '#636366', // 아래 띠(#f5f5f7) 위 '연습 기록이에요' 글도 대비 4.5:1 넘게(예전 #8b9099 는 2.9:1)
   rule: '#e6e6ea',
   paper: '#ffffff',
   paper2: '#f5f5f7',
@@ -497,26 +509,37 @@ export function drawCard(sum, { diffLabel = '' } = {}) {
   // 높이를 먼저 재요(같은 순서로 두 번: 재기 → 그리기)
   const plan = (draw) => {
     let y = 0;
-    // 맨 위 검은 띠
+    // 맨 위 검은 띠 — 제목은 자르지 않아요('연습' 글자가 늘 보이게): 40px 에서 34px 까지 줄여 보고, 그래도 길면 두 줄
+    const title = `${SHOW.name} 예매 연습`;
+    const titleW = inner - 170; // 오른쪽 '연습용' 자리
+    let tSize = 40;
+    g.font = font(tSize, 800);
+    while (tSize > 34 && g.measureText(title).width > titleW) g.font = font((tSize -= 2), 800);
+    const titleLines = g.measureText(title).width > titleW ? [SHOW.name, '예매 연습'] : [title];
+    const bandH = titleLines.length > 1 ? 172 : 132;
     if (draw) {
       g.fillStyle = C.ink;
-      g.fillRect(0, 0, W, 132);
+      g.fillRect(0, 0, W, bandH);
       g.fillStyle = '#ffffff';
-      g.font = font(40, 800);
       g.textBaseline = 'middle';
       g.textAlign = 'left';
-      g.fillText(fit(g, `${SHOW.name} 예매 연습`, inner - 170), PAD, 66);
+      if (titleLines.length > 1) {
+        g.fillText(fit(g, titleLines[0], titleW), PAD, bandH / 2 - 24);
+        g.fillText(fit(g, titleLines[1], titleW), PAD, bandH / 2 + 24);
+      } else {
+        g.fillText(title, PAD, bandH / 2);
+      }
       g.font = font(34, 700);
       const tag = '연습용';
       const tw = g.measureText(tag).width + 36;
-      roundRect(g, W - PAD - tw, 66 - 27, tw, 54, 27);
+      roundRect(g, W - PAD - tw, bandH / 2 - 27, tw, 54, 27);
       g.fillStyle = 'rgba(255,255,255,0.16)';
       g.fill();
       g.fillStyle = '#ffffff';
       g.textAlign = 'center';
-      g.fillText(tag, W - PAD - tw / 2, 67);
+      g.fillText(tag, W - PAD - tw / 2, bandH / 2 + 1);
     }
-    y = 132 + 64;
+    y = bandH + 64;
 
     // 성공·실패
     const mapW = 300;
@@ -596,7 +619,7 @@ export function drawCard(sum, { diffLabel = '' } = {}) {
       g.fillText(label, PAD, y + 36);
       const labelW = g.measureText(label).width;
       g.textAlign = 'right';
-      g.font = font(32, 600);
+      g.font = font(34, 600);
       g.fillStyle = C.ink3;
       const sub = `전체 ${dur(tm.total)}`;
       g.fillText(sub, W - PAD, y + 56);
@@ -724,7 +747,8 @@ export function drawCard(sum, { diffLabel = '' } = {}) {
       g.fillRect(PAD, y, inner, 2);
     }
     y += 2 + 40;
-    const bestLine = sum.best && sum.best.ok ? `${diffLabel ? `${diffLabel} ` : ''}최고 기록 ${dur(sum.best.totalMs)}` : `${diffLabel ? `${diffLabel} ` : ''}최고 기록 아직 없음`;
+    const bestVal = sum.best && sum.best.ok ? bestText(sum.best) : '';
+    const bestLine = `${diffLabel ? `${diffLabel} ` : ''}최고 기록${bestVal ? '' : ' 아직 없음'}`;
     if (draw) {
       g.font = font(38, 700);
       g.fillStyle = C.ink;
@@ -745,6 +769,16 @@ export function drawCard(sum, { diffLabel = '' } = {}) {
       }
     }
     y += 38;
+    if (bestVal) {
+      // 결과 화면 맨 위·순위 칸 맨 위 줄과 같은 숫자 · 같은 말
+      y += 22;
+      if (draw) {
+        g.font = font(38, 800);
+        g.fillStyle = C.ink;
+        g.fillText(fit(g, bestVal, inner), PAD, y + 38);
+      }
+      y += 38;
+    }
     if (sum.tally && sum.tally.runs > 0) {
       y += 22;
       if (draw) {

@@ -6,7 +6,9 @@
 // 막지 않기(설계서 ★★★ 3): 남은 자리가 0으로 보여도 회색으로 막거나 '좌석이 없다'는 창을 띄우지 않고 언제나 좌석 배치도로 들어가요.
 //   구역은 늘 공식 등급색이에요(실제 앱은 잔여석 안내를 안 해요). 매진 안내는 좌석 화면이 해요("매진되었습니다." → 결과).
 // 보장: 보장 판(session.ticket.guard — 기준 반응은 open.js 가 정해요, 설계서 ★★★ 0번: 0.35초 안)이면 들어올 때 sim.ensureLeft 로 그 날짜에 진짜 남은 자리를 채워 둬요.
-// 렉: 배치도는 회색 테두리만 먼저 보이고 chaos.reactionDelay('paint') 뒤에 칠해져요(극한 4).
+// 렉: 배치도는 회색 테두리만 먼저 보이고 chaos.reactionDelay('paint') 뒤에 칠해져요(극한 4). 칠해지기 전엔 배치도·구역 단추를 눌러도 반응이 없어요.
+//   '터치 안 됨'으로 멈춰 있으면 칠하기는 멈춤이 풀린 뒤부터예요(두 렉이 겹쳐 두 번 빠지지 않게).
+// 작은 폰: 등급 단추를 눌러 생긴 구역 단추 줄이 화면 밖이면 부드럽게 내려서 보여 줘요(등급 단추를 눌렀을 때만).
 //   남은 자리(data-left)는 chaos.reactionDelay('count') 만큼 옛날 정보(몇 초마다 한꺼번에 바뀜).
 //   구역을 눌러도 chaos.reactionDelay('zone') 만큼 늦게 넘어가요.
 
@@ -30,6 +32,7 @@ export default {
 
     let grade = null; // 고른 등급(없으면 모두 진하게)
     let painted = false;
+    let paintedAt = Infinity; // 배치도가 칠해진 시각(흉내 ms) — 이보다 앞서 누른 건 무시해요
     let busy = false;
     const left = new Map(); // 조각 id → 화면에 반영된 남은 자리 수
 
@@ -118,24 +121,48 @@ export default {
     const paintWait = chaos.reactionDelay('paint');
     const doPaint = () => {
       painted = true;
+      paintedAt = ctx.clock.now();
       map.paint(true);
       refresh();
     };
     if (paintWait > 0) {
-      ctx.after(paintWait, doPaint);
-      ctx.lag('paint', paintWait, 1);
+      // 멈춰 있으면 풀린 뒤부터 칠해요. 늦게 칠해진 시간은 실제로 칠해질 때 적어요.
+      ctx.after(chaos.frozenLeft() + paintWait, () => {
+        ctx.lag('paint', paintWait, 1);
+        doPaint();
+      });
     } else doPaint();
+
+    /** 등급을 고르면 생기는 구역 단추 줄이 화면 아래 밖이면 부드럽게 내려서 보여 줘요(작은 폰). 등급 단추를 눌렀을 때만 불러요. */
+    function revealChips() {
+      if (chipWrap.hidden) return;
+      requestAnimationFrame(() => {
+        if (!ctx.alive() || chipWrap.hidden || busy) return;
+        const r = chipWrap.getBoundingClientRect();
+        const vh = window.innerHeight || document.documentElement.clientHeight;
+        const over = r.bottom + 12 - vh; // 아래 여백 12px 까지 보이게
+        if (over <= 0) return;
+        const bar = document.getElementById('bar');
+        const barBottom = bar ? bar.getBoundingClientRect().bottom : 0;
+        const by = Math.min(over, r.top - barBottom - 8); // 줄 윗부분이 위 검은 띠에 가리지 않게
+        if (by < 1) return;
+        const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollBy({ top: by, behavior: calm ? 'auto' : 'smooth' });
+      });
+    }
 
     function pickGrade(id) {
       grade = grade === id ? null : id;
       refresh();
       renderChips();
+      revealChips();
     }
     for (const b of gradeBtns) ctx.on(b, 'click', () => pickGrade(b.dataset.grade));
 
     // 남은 자리가 0으로 보여도 막지 않고 언제나 좌석 배치도로 들어가요(설계서 ★★★ 3)
-    async function enter(zoneId) {
-      if (busy) return;
+    async function enter(zoneId, tapAt) {
+      // 배치도가 칠해지기 전 누름은 무시해요(날짜 화면처럼 — 칠해지는 렉이 공짜가 되지 않게)
+      if (busy || !painted || (tapAt != null && tapAt < paintedAt)) return;
       const z = hall.zoneById(zoneId);
       if (!z) return;
       ctx.bump('tries');
@@ -154,9 +181,9 @@ export default {
       if (!ok && ctx.alive()) busy = false; // 다른 이동과 겹쳐 못 갔으면 다시 누를 수 있게
     }
 
-    ctx.tap(map.el, (ev) => {
+    ctx.tap(map.el, (ev, info) => {
       const g = ev.target.closest('[data-zone]');
-      if (g) enter(g.dataset.zone);
+      if (g) enter(g.dataset.zone, info.tapAt);
     });
     ctx.on(map.el, 'keydown', (ev) => {
       if (ev.key !== 'Enter' && ev.key !== ' ') return;
@@ -165,9 +192,9 @@ export default {
       ev.preventDefault();
       enter(g.dataset.zone);
     });
-    ctx.tap(chipBox, (ev) => {
+    ctx.tap(chipBox, (ev, info) => {
       const b = ev.target.closest('[data-zone]');
-      if (b) enter(b.dataset.zone);
+      if (b) enter(b.dataset.zone, info.tapAt);
     });
   },
   unmount() {},

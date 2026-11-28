@@ -16,12 +16,15 @@
 //     → 대기 시간(처음 앞 사람 수 ÷ 초당 빠지는 수)이 3초 이하면 'date', 아니면 'queue'. 렉 기록('unlock'·'stuck')은 chaos 가 적어요.
 //     ①② 렉: chaos.reactionDelay('entryStall')(① 막대 멈칫) · ('entryLoad')(② 더 걸림). ①②에 머문 시간은 순번을 안 바꿔요.
 //   대기 순번용 늦음(설계서 ★★★ 2번) = 내 반응 + min(0.3초, 0.15 × 단추가 늦게 열린 시간) + 통신 0~0.1초
-//     - 내 반응(reactMs): 내 단추가 살아난 뒤 처음 누르기까지. 렉으로 첫 터치가 무시돼도 처음 누른 때로 쳐요.
-//     - 단추가 늦게 열린 시간(btnLateMs): 공식 오픈 시각 → 내 단추가 살아난 때('새로고침해야 열림'도 여기에 들어가요).
+//     - 내 반응(reactMs): 서버가 내 단추를 연 때(openedAt) 뒤 처음 누르기까지. 렉으로 첫 터치가 무시돼도 처음 누른 때로 쳐요.
+//       openedAt = 정각 + chaos 'unlock' 지연(unlockAt). 화면이 그보다 늦게 그려졌어도(새로고침·다른 앱에 가 있었음·느린 폰)
+//       unlockAt 이라 그 시간은 내 반응에 들어가요. 먹통('새로고침해야 열림')은 ↻·새로고침으로 푼 순간, 저절로 풀렸으면 그 시각.
+//       unlockAt·openedAt 은 session.log.open 에 적어 두고 새로고침 뒤에도 그대로 써요.
+//     - 단추가 늦게 열린 시간(btnLateMs): 공식 오픈 시각 → 서버가 내 단추를 연 때('새로고침해야 열림'도 여기에 들어가요).
 //       다른 사람들도 비슷하게 겪어서 일부(15%, 많아야 0.3초)만 쳐요.
 //     - 하얀 화면·로딩·단추가 늦게 먹힌 시간은 누른 뒤의 일이라 넣지 않아요.
 //   남기는 것: session.openInfo = { btnLateMs, reactMs, netMs } (결과 화면 '버튼 늦게 열림'·'내 반응'),
-//     session.log.open = { lateMs(= 내 반응), reactMs, btnLateMs, netMs, rankLateMs, lagMs }.
+//     session.log.open = { lateMs(= 내 반응), reactMs, btnLateMs, netMs, rankLateMs, lagMs, unlockAt, openedAt, stuckUntil }.
 //   보장: 내 반응이 0.35초 안이면(설계서 ★★★ 0번) joinQueue(…, { guard: true }) — 들어갈 때 남은 자리가 있게 순번을 묶어요(sim.js).
 //
 // 다른 화면도 쓰는 것: export function bloom(svg, opts) — 보라 수채 그림(SVG). 처음 화면·대기열 아래 띠가 같이 써요.
@@ -170,6 +173,10 @@ const NET_MAX_MS = 100; // 통신 0~0.1초
 // 내 반응이 이 안이면 보장(들어갈 때 남은 자리가 있게). '0.35초 안'(설계서 ★★★ 0번)에 단추가 화면에 그려지기까지 한 장(약 16ms)과
 // 터치가 들어오는 시간을 조금(30ms) 봐줘요(0.35초에 딱 맞춰 누른 사람이 재는 오차로 빠지지 않게).
 const GUARD_REACT_MS = 280; // 반응 0.25초 + 측정 오차 30ms(11-26 난이도 올림: 0.35초 → 0.25초)
+// 화면 그림 한 장(60Hz 약 16.7ms). 화면이 평소처럼 그리고 있었으면(바로 앞 그림 + 한 장 안에 단추를 켰으면) 켠 그림 시각을
+// 열린 때로 쳐서 예전과 같아요. 그보다 늦게 그려졌으면(새로고침·다른 앱에 가 있음·느린 폰 멈칫) 서버가 연 때예요.
+// 0 으로 하면 언제나 서버가 연 때예요.
+const FRAME_GRACE_MS = 17;
 const SPAM_WINDOW_MS = 1000; // 켜지기 전 이 시간 안에
 const SPAM_LOCK_MS = 2000; // 두 번 넘게 누르면 이만큼 잠가요
 const SPAM_TITLE = '연타는 막아 뒀어요';
@@ -192,13 +199,33 @@ export default {
     const s = ctx.session;
     const show = ctx.show;
     const fromRefresh = !!(data && data.reason === 'refresh');
+    // 새로고침해도 이어지게 session.log.open 에 적어 두는 값: unlockAt(서버가 여는 때) · stuckUntil(먹통이 저절로 풀리는 때) · openedAt(단추가 열린 때)
+    const L = s.log.open || (s.log.open = {});
+    const kept = (v) => (fromRefresh && typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const keptUnlock = kept(L.unlockAt);
+    const keptStuck = kept(L.stuckUntil);
+    const keptOpened = kept(L.openedAt); // 새로고침 전에 이미 열려 있었으면 그때
 
-    // 서버가 실제로 여는 때(기기 시계 정각보다 늦어요) · '새로고침해야 열리는' 렉
-    const unlockAt = s.openAt + Math.max(0, Number(chaos.reactionDelay('unlock')) || 0);
+    // 서버가 실제로 여는 때(기기 시계 정각보다 늦어요). 처음 정한 값을 그대로 써요(새로고침으로 다시 뽑지 않게).
+    const unlockAt = keptUnlock != null && keptUnlock >= s.openAt ? keptUnlock : s.openAt + Math.max(0, Number(chaos.reactionDelay('unlock')) || 0);
+    L.unlockAt = unlockAt;
+    // 처음 화면이 뽑은 '정각 버튼 지연'은 chaos 가 이 화면을 떠날 때 적는데, 새로고침하면 그 기록이 없어져요 → 한 번만 대신 적어요
+    if (keptUnlock != null && unlockAt > s.openAt && !L.unlockNoted) {
+      ctx.lag('unlock', unlockAt - s.openAt, 1);
+      L.unlockNoted = true;
+    }
+    // '새로고침해야 열리는' 렉
     let stuck = !fromRefresh && !!chaos.roll('openStuck');
     // 먹통이어도 늦어도 5초 안에는 저절로 풀려요(11-27 사용자: "5초 안에 뜨게 해 줘"). ↻ 를 누르면 그 전에 바로 풀려요.
     const stuckUntil = s.openAt + 3000 + Math.round(ctx.rng.next() * 2000);
-    let openedAt = null; // 단추가 살아난 때
+    if (stuck) L.stuckUntil = stuckUntil;
+    // 서버가 이 사람에게 단추를 연 때 — 내 반응(reactMs)은 여기서부터 재요(화면이 늦게 그려진 시간도 내 반응에 들어가요).
+    //   보통 unlockAt. 먹통을 ↻(또는 브라우저 새로고침)로 풀었으면 풀린 순간, 저절로 풀렸으면 stuckUntil.
+    let serverAt = unlockAt;
+    if (keptOpened != null) serverAt = keptOpened;
+    else if (keptStuck != null) serverAt = Math.max(unlockAt, Math.min(clock.now(), keptStuck)); // 먹통 중 새로고침 → 다시 뜬 때(저절로 풀릴 때가 먼저면 그때)
+    if (fromRefresh) L.stuckUntil = null; // 새로고침하면 먹통은 풀려요(다음 새로고침은 보통 판처럼)
+    let openedAt = null; // 단추가 살아난 때(= 서버가 연 때)
     let pressed = false;
     let reloading = false;
 
@@ -307,8 +334,13 @@ export default {
     ctx.on(back, 'click', quit);
 
     // 렉 기록('정각 버튼 지연'·'새로고침해야 열림')은 chaos 가 이 화면을 떠날 때 적어요.
+    // t: 단추를 실제로 켠 화면 그림 시각. 서버가 연 때보다 늦게 그려졌어도(새로고침·다른 앱·느린 폰) 서버가 연 때로 적어요.
+    // 평소처럼 바로 앞 그림 + 한 장(FRAME_GRACE_MS) 안에 켰으면 켠 때 그대로예요(보장 기준이 예전과 같게).
+    let lastFrame = -Infinity; // 단추를 켤 수 있던 바로 앞 그림 시각(↻ 로 하얀 동안 · 다른 앱에 가 있던 동안은 없어요)
     const openBook = (t) => {
-      openedAt = t;
+      openedAt = keptOpened != null ? Math.min(keptOpened, t) : Math.min(t, Math.max(serverAt, lastFrame + FRAME_GRACE_MS));
+      L.openedAt = openedAt;
+      setTimeout(() => ctx.save(), 0); // 열린 때를 바로 적어 둬요(새로고침해도 그대로 쓰게)
       book.classList.remove('is-off');
       book.setAttribute('aria-disabled', 'false');
       sheet.setReady(true); // 시트 "티켓 예매하기"도 같은 때 살아나요('새로고침해야 열림'이면 ↻ 뒤 같이)
@@ -316,12 +348,17 @@ export default {
     const tryUnlock = (t) => {
       if (stuck && !reloading && t >= stuckUntil) {
         stuck = false;
-        if (typeof chaos.openedNow === 'function') chaos.openedNow(Math.max(t, unlockAt));
+        L.stuckUntil = null; // 풀렸어요(이 뒤 새로고침은 보통 판처럼)
+        serverAt = Math.max(unlockAt, stuckUntil); // 저절로 풀린 때(그 뒤 그린 때가 아니라)
+        if (typeof chaos.openedNow === 'function') chaos.openedNow(serverAt);
       }
-      if (openedAt == null && !reloading && !stuck && t >= unlockAt) openBook(t);
+      if (openedAt == null && !reloading && !stuck && t >= serverAt) openBook(t);
     };
     tryUnlock(clock.now());
-    ctx.frame(tryUnlock);
+    ctx.frame((t) => {
+      tryUnlock(t);
+      if (!reloading) lastFrame = t;
+    });
 
     let snackTimer = 0;
     const say = (msg) => {
@@ -344,8 +381,13 @@ export default {
       selectTab(DEFAULT_TAB);
       window.scrollTo(0, 0);
       // 정각 뒤에 다시 받은 화면은 제대로 살아나요(서버가 아직이면 서버가 열 때). 정각 전 ↻ 는 그대로예요.
+      // 먹통을 ↻ 로 풀었으면 다시 뜬 순간부터 재요(렉이라 내 탓이 아니에요). 먹통이 아니면 ↻ 에 쓴 시간도 내 반응이에요.
       const t = clock.now();
-      if (t >= s.openAt) stuck = false;
+      if (t >= s.openAt && stuck) {
+        stuck = false;
+        L.stuckUntil = null;
+        serverAt = Math.max(unlockAt, t);
+      }
       tryUnlock(t);
       if (t < s.openAt) sheet.open(); // 오픈 전에 다시 받은 화면은 시트가 다시 떠요(오픈 뒤엔 안 떠요)
     });

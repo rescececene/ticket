@@ -135,7 +135,7 @@ export default {
     (async () => {
       // 가끔 달력은 떴는데 고를 수 있는 날이 늦게 살아나요(그동안 눌러도 안 먹어요). 잃은 시간은 chaos 가 적어요.
       const ms = chaos.on && ctx.rng.chance(LATE_PAINT) ? Math.max(0, Number(chaos.reactionDelay('paint')) || 0) : 0;
-      if (ms > 0) await ctx.sleep(ms);
+      if (ms > 0) await ctx.sleep(chaos.frozenLeft() + ms); // '터치 안 됨'으로 멈춰 있으면 풀린 뒤부터(두 렉이 겹쳐 두 번 빠지지 않게)
       painted = true;
       grid.classList.remove('is-loading');
       for (const o of opens) o.btn.removeAttribute('aria-disabled');

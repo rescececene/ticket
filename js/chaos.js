@@ -16,7 +16,9 @@
 //   오픈 화면을 떠날 때 '정각 버튼 지연'(unlock)·'새로고침해야 열림', 대기 숫자 멈춤('queue' — 횟수만, 잃은 시간은 0),
 //   reactionDelay 의 'tap'·'book'·'date'·'captcha'·'entryStall'·'entryLoad', 그리고 구역·좌석 화면이 아닌 곳에서 부른 'paint'.
 // - 화면이 ctx.lag 로 적는 것(지금 화면들이 그렇게 해요): 'seat'·'zone' 늦음('tap' 으로),
-//   'paint'(구역·좌석), 'stale', 'refresh' 로딩('load'), 'confirm', 'pay', 'sold'.
+//   'paint'(구역·좌석), 'confirm', 'pay', 'sold'(횟수만).
+//   'stale'(좌석 지도가 옛날 정보)은 횟수만 적어요 — 실제로 기다린 시간이 아니라서 잃은 시간은 0이에요.
+//   좌석 ↻(지도 새로고침)는 내가 고른 행동이라 로딩 시간을 렉으로 빼지 않고 'remap' 으로 횟수만 적어요.
 //
 // reactionDelay(kind) 의 kind — 화면들이 부르는 이름(ms 를 돌려줘요):
 //   'tap'       보통 단추가 늦게 먹힘
@@ -45,7 +47,7 @@
 // 저절로 하는 것(화면은 신경 안 써도 돼요)
 // - 화면 넘어갈 때(transition): 빙글빙글(가끔 끝나 갈 듯하다 다시 돌기), 뼈대만 먼저 보이기,
 //   넘어가는 중 '접속 인원이 많아 대기 중입니다.' 창(저절로 닫힘), 새 화면이 뜬 뒤 '접속자가 많아…' 창([확인], 가끔 한 번 더),
-//   1~3초 아무 터치도 안 먹는 멈춤. 새로고침·뒤로 가기로 대기열로 돌아오면 긴 로딩(사례 13).
+//   1~3초 아무 터치도 안 먹는 멈춤(그동안 화면 움직임도 같이 멈춰요 — #app.cx-frozen). 새로고침·뒤로 가기로 대기열로 돌아오면 긴 로딩(사례 13).
 //   [예매하기] 뒤(공연 상세 → 대기열·날짜)는 덮개를 얹지 않아요. 이동·불러오기 화면(진입 화면)이 그 자리예요.
 // - 누름(wrapTap): 늦게 먹힘, 첫 터치 무시(다시 눌러야 — 사례 2), 연타하면 조금 더 늦어짐, 누르는 순간 멈춤.
 //   [예매하기]는 아무 표시 없이 가만히 있다가 넘어가요(먹통 — 사례 1). 멈춤은 넣지 않아요.
@@ -76,6 +78,7 @@ export const LAG_LABELS = Object.freeze({
   freeze: '터치 안 됨',
   pay: '결제 처리 중',
   refresh: '새로고침·뒤로 가기',
+  remap: '좌석 새로고침', // 좌석 화면 ↻ — 횟수만(로딩 시간은 렉으로 안 빼요)
 });
 
 export const KINDS = Object.freeze(['tap', 'unlock', 'book', 'entryStall', 'entryLoad', 'queueTick', 'date', 'captcha', 'paint', 'zone', 'count', 'stale', 'refresh', 'seat', 'confirm', 'pay']);
@@ -233,6 +236,7 @@ const state = {
   etaMul: 1,
   frozenUntil: 0,
   freezeEl: null,
+  freezeSafety: 0, // 멈춤 안전장치 타이머(실제 시간)
   busy: null, // 지금 떠 있는 접속자 많음 안내(Promise) — 한 번에 하나만
   notices: new Set(),
   sheets: new Set(),
@@ -422,10 +426,16 @@ function frozenNow() {
   return clock.now() < state.frozenUntil;
 }
 
+/** 멈춤 안전장치: 실제 시간(?fast 배수와 상관없이)으로 이만큼 지나면 무조건 걷어요. */
+const FREEZE_SAFETY_MS = 5000;
+
 function unfreeze() {
   state.frozenUntil = 0;
+  if (state.freezeSafety) clearTimeout(state.freezeSafety);
+  state.freezeSafety = 0;
   if (state.freezeEl) state.freezeEl.remove();
   state.freezeEl = null;
+  setAppClass('cx-frozen', false); // 화면 움직임 다시
 }
 
 function freeze(ms) {
@@ -438,11 +448,25 @@ function freeze(ms) {
     for (const type of ['click', 'pointerdown', 'touchstart', 'mousedown']) el.addEventListener(type, stopEv);
     layer().append(el);
     state.freezeEl = el;
+    setAppClass('cx-frozen', true); // 멈춘 동안 빙글빙글·막대 같은 화면 움직임도 같이 멈춰요(css/chaos.css)
   }
   const el = state.freezeEl;
-  clock.sleep(d).then(() => {
-    if (state.freezeEl === el && clock.now() >= state.frozenUntil - 1) unfreeze();
-  });
+  // 타이머가 조금 일찍 울려도(빨리 감기에서 잘 그래요) 남은 만큼 다시 기다렸다가 걷어요
+  (async () => {
+    while (state.freezeEl === el) {
+      const left = state.frozenUntil - clock.now();
+      if (left <= 1) {
+        unfreeze();
+        return;
+      }
+      await clock.sleep(left);
+    }
+  })();
+  // 안전장치: 실제 시간 5초(멈춤이 그보다 길면 그 뒤 1초)가 지나면 무조건 걷어요
+  if (state.freezeSafety) clearTimeout(state.freezeSafety);
+  state.freezeSafety = setTimeout(() => {
+    if (state.freezeEl === el) unfreeze();
+  }, Math.max(FREEZE_SAFETY_MS, clock.toReal(state.frozenUntil - clock.now()) + 1000));
   note('freeze', d, 1);
   spend(d);
   return d;
@@ -681,6 +705,14 @@ export const chaos = {
   get labels() {
     return LAG_LABELS;
   },
+  /** 지금 '터치 안 됨'으로 멈춰 있나(멈춘 동안 화면은 숫자·지도를 안 바꾸고, 풀리면 한꺼번에 바꿔요). */
+  get frozen() {
+    return frozenNow();
+  },
+  /** 멈춤이 풀리기까지 남은 흉내 ms(멈춰 있지 않으면 0). 화면이 '칠하기' 같은 걸 멈춤 뒤로 미룰 때 써요. */
+  frozenLeft() {
+    return state.freezeEl ? Math.max(0, state.frozenUntil - clock.now()) : 0;
+  },
   /** 시험용으로 들여다보기. */
   get debug() {
     return {
@@ -689,6 +721,7 @@ export const chaos = {
       spent: state.spent,
       streak: { ...state.streak },
       frozenUntil: state.frozenUntil,
+      frozenEl: !!state.freezeEl,
       notices: state.notices.size,
       sheets: state.sheets.size,
       queueNext: state.q.next,

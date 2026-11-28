@@ -32,7 +32,7 @@
 //                    'notsaved'(sendNick: 서버 기록이 없거나 받지 않아 이름은 이 기기에만 — serverWhy 에 서버가 준 이유)
 //     ok,            이번 판 성공인가(보낸 값) | null
 //     total_ms,      서버가 잰 이번 판 전체 시간(ms) | null — 오픈부터 끝까지
-//     work_ms,       실제 예매 시간(ms) | null = 전체 − 렉(서버가 80% · 전체 − 10초까지만 빼요). 순위는 이걸로 정해요
+//     work_ms,       실제 예매 시간(ms) | null = 전체 − 렉(서버가 60% · 전체 − 10초까지만 빼요 — 11-28 80% → 60%). 순위는 이걸로 정해요
 //     nick, nickChanged,   서버에 저장된 이름 · 서버가 이름을 고쳤나(비속어면 '익명' + 4자리)
 //     today: { rank, of, tries, okCount, okRuns },   rank: 오늘 이번 기록 등수(기록 안 됐거나 실패면 null)
 //                                            of = okCount: 오늘 성공한 사람 수 · tries: 오늘 도전 수 · okRuns: 오늘 성공한 판 수(옛 서버면 null)

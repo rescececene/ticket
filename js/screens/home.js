@@ -6,6 +6,7 @@
 //   startRun 은 기다리지 않아요 — 연습 시작을 막지 않아요.
 
 import { bloom, posterTitle } from './open.js';
+import { bestParts } from '../resultcard.js';
 
 function dots(ymd) {
   return String(ymd || '').replace(/-/g, '.');
@@ -42,15 +43,19 @@ function startBoardRun() {
 
 export default {
   mount(el, ctx) {
-    const { h, svg, show, store, fmt } = ctx;
+    const { h, svg, show, store } = ctx;
     const diff = ctx.params.diff || 'hell';
-    const best = store.best(diff);
+    const best = store.best(diff); // 실제 예매 시간(전체 − 렉)이 가장 짧은 성공 판 — 순위와 같은 기준
+    const bp = best ? bestParts(best) : null;
 
     const first = show.dates[0];
     const last = show.dates[show.dates.length - 1];
     const period = `${dots(first.ymd)} (${first.day}) ~ ${dots(last.ymd).slice(5)} (${last.day})`;
 
-    const bestVal = best ? h('b', { class: 'num', 'data-test': 'best' }, fmt.dur(best.totalMs)) : h('b', { class: 'hm-none', 'data-test': 'best' }, '아직 없어요');
+    // '실제 ○ (전체 ○)' — 결과 화면 맨 위 · 순위 칸 · 결과 이미지와 같은 숫자 · 같은 말
+    const bestVal = bp
+      ? h('b', { class: 'num', 'data-test': 'best' }, h('span', { class: 'hm-best-work' }, bp.work), ' ', h('span', { class: 'hm-best-all' }, bp.total))
+      : h('b', { class: 'hm-none', 'data-test': 'best' }, '아직 없어요');
     const bestSeat = best && Array.isArray(best.seatLabels) && best.seatLabels[0] ? h('p', { class: 'hm-best-seat' }, best.seatLabels[0]) : null;
     const start = h('button', { type: 'button', class: 'btn purple hm-start', 'data-test': 'start' }, '연습 시작');
 

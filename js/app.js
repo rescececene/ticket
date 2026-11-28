@@ -373,12 +373,108 @@ window.addEventListener('popstate', () => {
   }
 });
 
-// ── 화면 이동 ──────────────────────────────────────────────
+// ── 화면 파일 받기 ─────────────────────────────────────────
+// 통신이 잠깐 끊겨 한 번 못 받아도 그 실패를 기억하지 않아요. 0.5초·1.5초 뒤 두 번 더 받아 보고, 다시 받을 땐 주소에 &r=번호 를
+// 붙여요(브라우저는 못 받은 모듈 주소를 기억해서 같은 주소로는 다시 안 받아요). 그 파일 안의 import 는 그대로 index.html
+// importmap 의 ?v= 주소라서 이미 받은 모듈을 같이 써요. 처음 미리 받기에서 끝내 못 받은 화면은 몇 초 뒤 몰래 다시 받아 둬요.
 const loaded = {};
+const RETRY_GAPS_MS = Object.freeze([500, 1500]); // 실제 시간
+const PREFETCH_AGAIN_MS = Object.freeze([4000, 12000]); // 미리 받기가 끝내 실패하면 이만큼 뒤 다시(실제 시간)
+const APP_VER = new URL(import.meta.url).searchParams.get('v') || '';
+const badUrl = new Set(); // 보통 주소로 못 받은 화면(그 주소는 다시 받아도 실패가 돌아와요)
+let retryNo = 0;
+
+function importScreen(name) {
+  if (!badUrl.has(name)) return import(`./screens/${name}.js`);
+  const q = new URLSearchParams();
+  if (APP_VER) q.set('v', APP_VER);
+  q.set('r', String(++retryNo));
+  return import(`./screens/${name}.js?${q}`);
+}
+
+async function fetchScreen(name) {
+  let last = null;
+  for (let i = 0; i <= RETRY_GAPS_MS.length; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, RETRY_GAPS_MS[i - 1]));
+    try {
+      const m = await importScreen(name);
+      return m.default;
+    } catch (err) {
+      badUrl.add(name);
+      last = err;
+    }
+  }
+  throw last;
+}
+
 function loadScreen(name) {
-  if (!loaded[name]) loaded[name] = import(`./screens/${name}.js`).then((m) => m.default);
+  if (!loaded[name]) {
+    const p = fetchScreen(name);
+    loaded[name] = p;
+    p.catch(() => {
+      if (loaded[name] === p) delete loaded[name]; // 실패는 기억하지 않아요(다음에 다시 받아요)
+    });
+  }
   return loaded[name];
 }
+
+/** 처음 미리 받기. 끝내 못 받은 화면은 몇 초 뒤 몰래 다시 받아 둬요. */
+function prefetchScreen(name, round = 0) {
+  loadScreen(name).catch(() => {
+    if (round < PREFETCH_AGAIN_MS.length) setTimeout(() => prefetchScreen(name, round + 1), PREFETCH_AGAIN_MS[round]);
+  });
+}
+
+/** 화면 파일을 끝내 못 받았을 때: 안내 + [다시 시도]. 누르면 같은 화면을 다시 받아 그 자리에서 열어요(순번·좌석·8분 제한 그대로). */
+function showLoadFail(entry, data) {
+  const msg = ui.h('p', { style: { margin: '0', color: 'var(--text-2)', fontSize: 'var(--fs-m)', lineHeight: '1.5' } }, '화면을 불러오지 못했습니다.');
+  const btn = ui.h('button', { type: 'button', class: 'btn sub small', 'data-test': 'screen-retry' }, '다시 시도');
+  const box = ui.h(
+    'div',
+    {
+      'data-test': 'screen-fail',
+      role: 'alert',
+      style: { display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '16px', minHeight: '60vh', padding: '0 16px', textAlign: 'center' },
+    },
+    msg,
+    btn,
+  );
+  $screen.append(box);
+  btn.addEventListener('click', async () => {
+    if (btn.disabled || current !== entry) return;
+    btn.disabled = true;
+    const cover = ui.loading('');
+    let mod = null;
+    try {
+      mod = await loadScreen(entry.name);
+    } catch (err) {
+      console.warn(`[app] ${entry.name} 화면 파일을 다시 받지 못했어요`, err);
+    }
+    cover.close();
+    if (current !== entry) return; // 그사이 다른 화면으로 갔어요(나가기·시간 초과 등)
+    if (!mod || typeof mod.mount !== 'function') {
+      btn.disabled = false;
+      return;
+    }
+    entry.mod = mod;
+    $screen.replaceChildren();
+    trace('retry-ok', entry.name);
+    mountScreen(entry, data);
+  });
+}
+
+function mountScreen(entry, data) {
+  const { name, mod } = entry;
+  try {
+    const r = mod.mount($screen, makeCtx(entry), data);
+    if (r && typeof r.then === 'function') r.catch((err) => console.error(`[app] ${name} 화면을 그리다 오류가 났어요`, err));
+  } catch (err) {
+    console.error(`[app] ${name} 화면을 그리다 오류가 났어요`, err);
+  }
+  saveLive();
+}
+
+// ── 화면 이동 ──────────────────────────────────────────────
 
 let current = null; // { name, mod, ac, enteredAt, enterAt, visit, session }
 let navigating = false;
@@ -450,11 +546,19 @@ async function go(name, data) {
       name = 'result';
       data = undefined;
     }
+    // 미리 받아 둔 화면은 바로 와요. 다시 받는 중이라 늦으면 흰 로딩을 덮어요(진입 화면 ② 가 떠 있으면 그게 로딩이에요).
+    let cover = null;
+    const coverTimer = setTimeout(() => {
+      if (!$screen.querySelector('.en-cover')) cover = ui.loading('');
+    }, 150);
     try {
       mod = await loadScreen(name);
     } catch (err) {
       console.error(`[app] ${name} 화면 파일을 못 불러왔어요`, err);
     }
+    clearTimeout(coverTimer);
+    if (cover) cover.close();
+    if (quitting) return false;
     if (!(session && session.outcome && FLOW.includes(name))) break;
   }
 
@@ -475,16 +579,12 @@ async function go(name, data) {
   trace('enter', name);
 
   if (!mod || typeof mod.mount !== 'function') {
-    $screen.append(ui.h('p', { class: 'note' }, '화면을 불러오지 못했습니다. 새로고침 해 주세요.'));
+    trace('load-fail', name);
+    showLoadFail(entry, data);
+    saveLive();
     return false;
   }
-  try {
-    const r = mod.mount($screen, makeCtx(entry), data);
-    if (r && typeof r.then === 'function') r.catch((err) => console.error(`[app] ${name} 화면을 그리다 오류가 났어요`, err));
-  } catch (err) {
-    console.error(`[app] ${name} 화면을 그리다 오류가 났어요`, err);
-  }
-  saveLive();
+  mountScreen(entry, data);
   return true;
 }
 
@@ -500,6 +600,7 @@ async function go(name, data) {
  *   ctx.log({ … })           session.log[이 화면] 에 합쳐 넣기
  *   ctx.bump('wrong', n=1)   session.log[이 화면].wrong += n
  *   ctx.lag(종류, ms, n=1)    렉으로 잃은 시간 적기 → session.lags[종류] (종류 이름은 chaos.labels)
+ *   ctx.save()               지금 상태를 새로고침 대비 기록에 바로 적기(공연 상세가 단추가 열린 때를 적을 때 써요)
  *   ctx.sim / chaos / clock / store / hall    공통 장치(같은 하나를 같이 써요)
  *   ctx.rng                  이 화면 전용 씨앗 난수(같은 씨앗이면 같은 순서)
  *   ctx.show / grades / notes / diffs / fixed / dateById   공연 정보·등급과 가격·안내 글·난이도·고정 설정(show.js)
@@ -567,6 +668,10 @@ function makeCtx(entry) {
     },
     lag(kind, ms = 0, n = 1) {
       if (alive()) addLag(kind, ms, n);
+    },
+    /** 지금 상태를 새로고침 대비 기록(sessionStorage)에 바로 적어요(보통은 화면이 바뀔 때·페이지를 떠날 때 적혀요). */
+    save() {
+      if (alive()) saveLive();
     },
     expose(key, value) {
       if (params.test && window.__test) window.__test[key] = value;
@@ -759,7 +864,7 @@ function boot() {
   clock.setFast(params.fast);
   if (params.test) setupTest();
   setupRun({ diff: runDiff() });
-  for (const n of SCREENS) loadScreen(n).catch(() => {});
+  for (const n of SCREENS) prefetchScreen(n);
   $quit.addEventListener('click', onQuit);
   window.addEventListener('pagehide', saveLive);
   // 화면 숨김: window 잡는 단계(capture)에서 화면 모듈보다 먼저, 거품 단계(bubble)에서 화면 모듈 다음에 받아요

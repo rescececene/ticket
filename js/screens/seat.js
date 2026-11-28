@@ -10,8 +10,12 @@
 //   '이미 선택된 좌석입니다.'는 ctx.modal(확인 단추 main).
 // 렉(설계서 '극한의 현장감' 4·5·6·9):
 //   - 지도는 (지금 − chaos.reactionDelay('stale')) 때 모습이에요. 몇 초마다 한꺼번에 툭 바뀌고, 늘 몇 초 늦어요
-//     → 비어 보여도 이미 팔린 자리가 있어요. ↻ 누르면 chaos.reactionDelay('refresh') 만큼 로딩 뒤 최신(조금 전)으로.
+//     → 비어 보여도 이미 팔린 자리가 있어요. 실제로 기다린 시간은 아니라서 렉 기록은 횟수만(ctx.lag('stale', 0, 1)).
+//   - ↻ 누르면 chaos.reactionDelay('refresh') 만큼 로딩 뒤 최신(조금 전)으로. 내가 고른 행동이라 로딩 시간은 렉으로 빼지 않고
+//     횟수만 적어요(ctx.lag('remap', 0, 1) — 결과 화면 '좌석 새로고침').
 //   - 칸은 회색 테두리만 먼저 보이고 chaos.reactionDelay('paint') 뒤 아무 칸이나 무작위로 조각조각 칠해져요(11-27 사용자: "위에서부터 로딩되는 거 좀 그러네, 랜덤으로").
+//     아직 안 칠해진 칸은 눌러도 반응이 없어요(칠해진 칸만 눌려요). '터치 안 됨'으로 멈춰 있으면 칠하기는 멈춤이 풀린 뒤부터예요.
+//   - '터치 안 됨'(chaos.frozen) 동안은 지도도 안 바뀌어요(풀리면 다음 차례에 한꺼번에).
 //   - 좌석을 누르면 chaos.reactionDelay('seat') 뒤 sim.check → 실패면 '이미 선택된 좌석입니다.' 그사이 또 누르면(광클) 더 늦어져요.
 //   - [좌석선택완료] → '잠시만 기다려 주세요.'(chaos.reactionDelay('confirm')) → sim.tryGrab → 성공하면 session.seats · session.heldAt → 'pay'.
 // 보장(설계서 ★★★ 0·3): 보장 판(session.ticket.guard — 기준 반응은 open.js 가 정해요, 지금 설계서는 0.35초 안)이면 들어오는 순간 sim.ensureFree 로 이 구역에 진짜 남은 자리를 채워요.
@@ -118,7 +122,10 @@ export default {
     // ── 그리기
     const isSoldShown = (id, st) => known.has(id) || (st.sold && !ghosts.has(id));
     let paintRank = new Map(); // 칸마다 칠해지는 차례(지도를 받을 때마다 무작위로 섞어요)
+    let paintOrder = []; // 칠해지는 차례대로 좌석 id
     let paintedCount = 0; // 지금까지 칠해진 칸 수(차례가 이보다 앞인 칸만 칠해져 보여요)
+    let mapGen = 0; // 지도를 새로 받을 때마다 1 씩(지난 지도의 칠하기 타이머가 새 지도를 칠하지 않게)
+    const paintedAt = new Map(); // 좌석 id → 칠해진 시각(흉내 ms). 이보다 앞서 누른 건 무시해요.
     function shuffleRanks() {
       const ids = [];
       for (const r of grid.rows) for (const seat of r.seats) ids.push(seat.id);
@@ -126,8 +133,19 @@ export default {
         const j = Math.floor(ctx.rng.next() * (i + 1));
         [ids[i], ids[j]] = [ids[j], ids[i]];
       }
+      paintOrder = ids;
       paintRank = new Map(ids.map((id, i) => [id, i]));
       return ids.length;
+    }
+    /** 차례 upto 앞까지 칠해요. 새로 칠해진 칸은 칠해진 시각을 적어 둬요(그때부터 눌려요). */
+    function paintUpTo(upto) {
+      const n = Math.min(paintOrder.length, upto);
+      if (n > paintedCount) {
+        const t = clock.now();
+        for (let i = paintedCount; i < n; i++) paintedAt.set(paintOrder[i], t);
+        paintedCount = n;
+      }
+      paint();
     }
     function paint() {
       const states = new Map();
@@ -178,12 +196,13 @@ export default {
       known.clear();
       if (picked && sim.isSold(s.date, picked, mapAt)) picked = null;
       paintedCount = 0;
+      paintedAt.clear();
+      const gen = ++mapGen;
       const total = shuffleRanks();
       const free = paint();
       showSheet();
       if (wait <= 0 && !chaos.on) {
-        paintedCount = total;
-        paint();
+        paintUpTo(total);
       } else {
         // 무작위 조각 8~24번에 나눠 칠해요(다 칠해지기까지 대략 1.2초, 조각마다 들쭉날쭉 — 11-27 사용자: "다 채워지기까지 1.2초 정도")
         const steps = Math.max(8, Math.min(24, Math.round(total / 25)));
@@ -193,8 +212,7 @@ export default {
           acc += (span / steps) * (0.6 + ctx.rng.next() * 0.8);
           const upto = k === steps ? total : Math.round(((total * k) / steps) * (0.85 + ctx.rng.next() * 0.3));
           ctx.after(wait + acc, () => {
-            paintedCount = Math.max(paintedCount, Math.min(total, upto));
-            paint();
+            if (gen === mapGen) paintUpTo(upto);
           });
         }
       }
@@ -217,15 +235,20 @@ export default {
     }
 
     const stale = chaos.reactionDelay('stale');
-    if (stale > 0) ctx.lag('stale', stale, 1);
+    // 지도가 몇 초 옛날 정보예요(사례 16). 기다린 시간이 아니라서 횟수만 적어요(구역↔좌석을 오가도 순위 시간이 줄지 않게).
+    if (stale > 0) ctx.lag('stale', 0, 1);
     const enterAt = clock.now();
     // 보장: 보장 판(session.ticket.guard)이고 새로고침·뒤로 가기를 안 했으면 이 구역에 진짜 남은 자리가 있게 해요(없으면 풀린 표로 채워요).
     // 풀린 때를 지도 늦음보다 앞으로 잡아서(before) 늦은 지도에도 연두로 보여요.
     if (s.ticket && s.ticket.guard) sim.ensureFree(s.date, pieceIds, enterAt, { before: Math.max(3000, stale + 1000) });
     if (soldOutNow(enterAt)) pickGhosts(enterAt - stale);
     const paintWait = chaos.reactionDelay('paint');
-    if (paintWait > 0) ctx.lag('paint', paintWait, 1);
-    if (loadMap(enterAt - stale, paintWait) === 0) s.log.zone.empty = (s.log.zone.empty || 0) + 1;
+    // '터치 안 됨'으로 멈춰 있으면 칠하기는 멈춤이 풀린 뒤부터예요(멈춘 앱은 그리지도 않아요 — 두 렉이 겹쳐 두 번 빠지지 않게)
+    const paintHold = chaos.frozenLeft();
+    if (loadMap(enterAt - stale, paintHold + paintWait) === 0) s.log.zone.empty = (s.log.zone.empty || 0) + 1;
+    // 늦게 칠해진 시간은 칠하기가 시작될 때 적어요 — 그 전에 ←로 나가거나 ↻를 누르면 안 적어요(기다리지 않은 시간이 렉으로 빠지지 않게)
+    const firstMap = mapGen;
+    if (paintWait > 0) ctx.after(paintHold + paintWait, () => mapGen === firstMap && ctx.lag('paint', paintWait, 1));
 
     // ── 진짜 매진이면: 3번 실패하거나 20초 → "매진되었습니다." [확인] → 결과(실패 'soldout')
     async function endSoldOut() {
@@ -256,6 +279,7 @@ export default {
 
     // 몇 초마다 서버에서 (조금 늦은) 새 정보가 와요 → 칸이 한꺼번에 툭 바뀌어요. 시간은 거꾸로 가지 않아요.
     ctx.every(1000, (t) => {
+      if (chaos.frozen) return; // 멈춘 동안은 지도도 그대로예요(풀리면 다음 차례에 한꺼번에)
       const at = t - chaos.reactionDelay('stale');
       if (at > mapAt + 1) {
         mapAt = at;
@@ -288,6 +312,9 @@ export default {
       const b = ev.target.closest('[data-seat]');
       if (!b) return;
       const id = b.dataset.seat;
+      // 아직 안 칠해진 칸(회색 테두리만)은 눌러도 반응이 없어요 — 칠해진 뒤에 누른 것만 받아요(내가 고른 칸은 언제든 풀 수 있어요)
+      const shownAt = paintedAt.get(id);
+      if (picked !== id && (shownAt == null || shownAt > info.tapAt)) return;
       if (pending) {
         extraTaps++;
         return;
@@ -362,7 +389,7 @@ export default {
       const l = ctx.loading('잠시만 기다려 주세요.');
       await ctx.sleep(wait);
       l.close();
-      if (wait > 0) ctx.lag('load', wait, 1);
+      if (wait > 0) ctx.lag('remap', 0, 1); // 내가 고른 행동이라 로딩 시간은 렉으로 빼지 않아요(횟수만 — '좌석 새로고침')
       busy = false;
       ghosts.clear(); // 새로 받은 지도엔 옛 연두 칸이 없어요
       loadMap(Math.max(mapAt, clock.now() - chaos.reactionDelay('stale')), chaos.reactionDelay('paint') * 0.4);

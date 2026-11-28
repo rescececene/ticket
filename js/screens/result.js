@@ -13,7 +13,8 @@
 //   순위(전체 등수)를 받으면 결과 이미지를 다시 그려 '전체 ○명 중 ○등' 한 줄을 넣어요(11-28 오늘 순위 없앰).
 
 import { shownRank } from '../sim.js';
-import { summarize, drawCard, canvasBlob, saveCard, cardName, dur, lagValue, LOAD, runSeatScore, phaseInfo, legendRows, boardLine, timeOf, workMs } from '../resultcard.js';
+import { summarize, drawCard, canvasBlob, saveCard, cardName, dur, lagValue, LOAD, runSeatScore, phaseInfo, legendRows, boardLine, timeOf, bestParts } from '../resultcard.js';
+import { runTimes } from '../store.js';
 
 // ── 순위 파일(한 번만 불러요) ──
 let boardLoad = null;
@@ -164,22 +165,38 @@ export default {
         )
       : h('section', { class: 'rs-card', 'data-test': 'lags' }, h('h2', { class: 'rs-h' }, '렉 때문에 잃은 시간'), h('p', { class: 'rs-muted' }, '이번 판은 렉이 없었어요.'));
 
-    // ── 내 기록 ──
-    const best = sum.best && sum.best.ok ? sum.best : null;
+    // ── 내 기록 — 최고 기록은 '실제 ○ (전체 ○)'(맨 위 숫자 · 순위 칸 · 처음 화면 · 결과 이미지와 같은 글) ──
     const bestSeat = ctx.store.bestSeatRun ? ctx.store.bestSeatRun(s.diff, runSeatScore) : null;
+    const newTag = h('span', { class: 'rs-new', hidden: !sum.isBest }, '새 기록');
+    const bestDd = h('dd', { 'data-test': 'best' });
+    const slower = h('p', { class: 'rs-muted', hidden: true });
+    const paintBest = () => {
+      const best = sum.best && sum.best.ok ? sum.best : null;
+      const bt = best ? runTimes(best) : null;
+      const bp = bt ? bestParts(best) : null;
+      if (bp) bestDd.replaceChildren(h('span', { class: 'rs-best-work' }, bp.work), ' ', h('span', { class: 'rs-best-all' }, bp.total));
+      else bestDd.textContent = '아직 없어요';
+      newTag.hidden = !sum.isBest;
+      // 화면에 보이는 0.1초 단위끼리 빼요(60.3초 − 55.0초 = 5.3초로 보이게)
+      const tenth = (v) => Math.round(Math.max(0, Number(v) || 0) / 100) * 100;
+      const gap = !sum.isBest && bt && sum.ok ? tenth(timeOf(sum).work) - tenth(bt.work) : 0;
+      slower.hidden = !(gap > 0);
+      slower.textContent = gap > 0 ? `최고 기록보다 ${dur(gap)} 늦었어요.` : '';
+    };
+    paintBest();
     const mine = h(
       'section',
       { class: 'rs-card' },
-      h('div', { class: 'rs-h-row' }, h('h2', { class: 'rs-h' }, '내 최고 기록'), sum.isBest ? h('span', { class: 'rs-new' }, '새 기록') : null),
+      h('div', { class: 'rs-h-row' }, h('h2', { class: 'rs-h' }, '내 최고 기록'), newTag),
       h(
         'dl',
         { class: 'rs-kv' },
         h('dt', `${diffLabel} 가장 빠른 성공`),
-        h('dd', { 'data-test': 'best' }, best ? `${dur(workMs(best.totalMs, best.lagMs))} (전체 ${dur(best.totalMs)})` : '아직 없어요'),
+        bestDd,
         bestSeat && bestSeat.seatLabels && bestSeat.seatLabels[0] ? [h('dt', '가장 좋은 자리'), h('dd', bestSeat.seatLabels[0])] : null,
         sum.tally && sum.tally.runs > 0 ? [h('dt', '지금까지'), h('dd', `${sum.tally.runs}번 중 ${sum.tally.wins}번 성공`)] : null,
       ),
-      !sum.isBest && best && sum.ok && timeOf(sum).work > workMs(best.totalMs, best.lagMs) ? h('p', { class: 'rs-muted' }, `최고 기록보다 ${dur(timeOf(sum).work - workMs(best.totalMs, best.lagMs))} 늦었어요.`) : null,
+      slower,
     );
 
     // ── 단추: 다시 하기 · 결과 이미지 복사(복사가 안 되는 브라우저 · 순위 파일이 없을 때는 '저장') ──
@@ -274,6 +291,18 @@ export default {
       if (sum.serverTime && sum.serverTime.work === work && sum.serverTime.total === total) return;
       sum.serverTime = { work, total };
       paintTime();
+      // 이 판 기록에도 서버가 잰 시간을 적어요 → 처음 화면·'내 최고 기록'·결과 이미지가 순위 칸과 같은 숫자
+      const run = s.saved && s.saved.run;
+      if (run && typeof ctx.store.setServerTime === 'function') {
+        try {
+          const top = ctx.store.setServerTime(run.at, run.diff, { work, total });
+          sum.best = top;
+          sum.isBest = !!(top && top.at === run.at && top.diff === run.diff);
+          paintBest();
+        } catch (err) {
+          console.warn('[result] 서버 시간을 기록에 적지 못했어요', err);
+        }
+      }
       blob = null;
       renderSoon();
     };

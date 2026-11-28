@@ -132,7 +132,8 @@ export default {
         goNext();
         return;
       }
-      if (!chaos.queueHiccup(t)) render(st, t); // 멈칫이면 숫자 그대로
+      // 멈칫이면 숫자 그대로. '터치 안 됨'으로 멈춘 동안도 그대로였다가 풀리면 한꺼번에 바뀌어요.
+      if (!chaos.frozen && !chaos.queueHiccup(t)) render(st, t);
       schedule();
     }
 
