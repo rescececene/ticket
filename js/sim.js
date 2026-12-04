@@ -18,7 +18,8 @@
 //   (joinQueue · joinEnd · pushBack) 아직 안 팔린 자리의 팔리는 시각을 새로 짜요(retime):
 //     · 내가 들어가는 순간(대기열 끝), 등급마다 남은 자리 비율 = 그 반응의 성공 확률(winGate 표 — 0.1초면 VIP 25%·일반석 35%).
 //     · 들어간 뒤 남은 자리는 VIP 200초·일반석 260초에 걸쳐 천천히 팔려요(붙는 판 · 떨어지는 판 같아요 — 좌석 화면에 닿을 때 남은 자리가 판을 가리지 않고 확률 근처).
-//     · 떨어지는 판: 좌석 화면을 처음 볼 때(seatView)부터 남은 자리가 VIP 50초·일반석 75초 안에 다 팔려요(처음에 확 빠지고 외톨이 자리 몇 개가 끝까지).
+//     · 떨어지는 판: 좌석 화면을 처음 볼 때(seatView)부터 남은 자리가 VIP 27초·일반석 40초 안에 다 팔려요(처음에 확 빠지고 외톨이 자리 몇 개가 끝까지).
+//       (12-05 사용자 "추천": 75초 동안 이선좌를 평균 15번 보던 것을 7~8번쯤으로)
 //       그 등급은 눌러도 늘 이선좌 → 곧 "매진되었습니다."
 //     · 붙는 판: 그대로 천천히 팔리고, 누르면 70% 로 잡혀요.
 //     · 팔리는 순서: VIP 가 먼저, 일반석은 시야 좋은 자리부터. 구역마다 외톨이 자리 2~4개(linger)가 맨 끝까지 남아요.
@@ -85,6 +86,8 @@ import { createRng } from './rng.js';
  *   world        (12-04 밤) 내 판의 판매 시간표(맨 위 설명). tailU: 떨어지는 판에서 들어간 뒤 다 팔리기까지(초) · tailL: 붙는 판에서 남은 자리가 버티는 시간(초)
  *                qU, qL: 남은 자리가 빠지는 모양(클수록 처음에 확 빠져요) · bulk: 들어가기 전 팔리는 모양(1보다 작으면 앞쪽에 몰려요 → VIP 먼저)
  *                linger: 구역 조각마다 맨 끝까지 남는 외톨이 자리 수 [최소, 최대] · startMs: 오픈 직후 아무도 못 사는 시간(최대)
+ *   rejoin       (12-05) 다시 접속한 사람 대기열: 맨 뒤로 다시 줄 서면(새로고침 · 뒤로 가기 · 60초 이탈) 적어도 max(minSec, maxSec × e^(−오픈 뒤 초 / tauSec))초는
+ *                기다려요(앞사람 = 1초에 drainPerSec 명). 오픈 3분 뒤 약 1분 · 10분 뒤 약 33초 · 20분 넘으면 15초. 순번 대기가 더 길면 그쪽(사용자: 오픈 3분 뒤 새로고침이 '공짜'였던 것 막기)
  *   winTable, winTaps  좌석 잡힐 확률을 식으로 정해요(12-04 사용자: "수학적 알고리즘 넣을수있나" · "이선좌 진짜 잘뜨게 빡칠정도로").
  *                winTable = { vip: [[반응초, 목표 성공 %], …], general: […] } — 그 등급만 노린 '보통 사람'의 목표 성공률(사이는 곧게).
  *                좌석 한 번 누를 때 잡힐 확률 p = 1 − (1 − 목표/100)^(1 / winTaps[등급]) — 보통 사람이 winTaps 번쯤 누르면 목표대로 돼요.
@@ -104,7 +107,7 @@ export const PARAMS = Object.freeze({
   //   붙는 판이면 빈자리를 누를 때 70% 로 잡혀요. 떨어지는 판이면 그 등급은 늘 이선좌 → 1분 안에 매진(world — 맨 위 '내 판의 판매 시간표').
   //   아래 buyRate · vipShare · shopScale 은 내가 줄을 서기 전의 '자연 판매'에만 써요(줄을 서면 world 가 시간표를 새로 짜요).
   //   자연 판매: 사 가는 사람 20%, 그중 VIP 를 노리는 사람 60%(VIP 가 먼저 다 팔려요), 고르는 시간 12초 + 감마(2, 40). 풀린 표(취소표)는 없어요.
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 50, general: 75 }, tailL: { vip: 200, general: 260 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], startMs: 3000 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 25], [0.1, 25], [0.2, 20], [0.5, 10], [1, 2], [2, 1], [3, 0.5], [5, 0.1]], general: [[0, 35], [0.1, 35], [0.2, 30], [0.5, 20], [1, 10], [2, 7], [3, 4], [5, 1]] }, winTable: { vip: [[0, 70]], general: [[0, 70]] }, winTaps: { vip: 1, general: 1 } }),
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 200, general: 260 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], startMs: 3000 }, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 25], [0.1, 25], [0.2, 20], [0.5, 10], [1, 2], [2, 1], [3, 0.5], [5, 0.1]], general: [[0, 35], [0.1, 35], [0.2, 30], [0.5, 20], [1, 10], [2, 7], [3, 4], [5, 1]] }, winTable: { vip: [[0, 70]], general: [[0, 70]] }, winTaps: { vip: 1, general: 1 } }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -121,6 +124,9 @@ const DATE_LEFT = (() => {
 const N = SEATS.length;
 /** 좌석마다 VIP 구역인가(1) 아닌가(0). */
 const IS_VIP = Uint8Array.from(SEATS, (s) => (zoneById(s.zone).grade === 'vip' ? 1 : 0));
+/** 좌석마다 휠체어석인가(1). 휠체어석은 앱에서 팔지 않아요(실제로는 전화 예매 — 12-05 사용자 "추천") → 처음부터 팔린 자리(회색)로 두고 예매율에서 빼요. */
+const IS_WHEEL = Uint8Array.from(SEATS, (s) => (zoneById(s.zone).grade === 'wheel' ? 1 : 0));
+const WHEEL_N = IS_WHEEL.reduce((a, x) => a + x, 0);
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 /** 늦게 온 사람이 줄에 붙기 시작하는 때(오픈 뒤 초)와 몰려오는 빠르기(초). */
@@ -274,6 +280,20 @@ function fullOf(d) {
   return fullAt[d] ?? Infinity;
 }
 
+/** 다시 접속한 사람이 t 에 맨 뒤로 줄을 서면 적어도 기다리는 시간(ms) — PARAMS.rejoin. 없으면 0. */
+function rejoinWaitMs(t) {
+  const R = P.rejoin;
+  if (!R) return 0;
+  const sec = Math.max(0, (t - openAt) / 1000);
+  return 1000 * Math.max(R.minSec, R.maxSec * Math.exp(-sec / R.tauSec));
+}
+
+/** 대기열 표의 차례가 오는 시각(ms): 순번 차례와 '다시 접속한 사람' 기다림(waitUntil) 가운데 늦은 쪽. */
+function ticketEntryMs(ticket) {
+  const w = Number(ticket && ticket.waitUntil);
+  return Math.max(entryMsOf(ticket.rank), Number.isFinite(w) ? w : -Infinity);
+}
+
 /** 순번 rank 인 사람의 차례가 오는 시각(ms) — queueAt 의 done 이 처음 true 가 되는 때와 같아요. 끝내 안 오면 Infinity. */
 function entryMsOf(rank) {
   const r = fitRank(rank) - 0.5;
@@ -327,11 +347,12 @@ function buildSales(r) {
       }
     }
     const all = Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => lone[a] - lone[b] || (lone[a] ? loneKey[a] - loneKey[b] : key[b] - key[a]));
-    order[d] = { key, vip: all.filter((i) => IS_VIP[i] === 1), gen: all.filter((i) => IS_VIP[i] !== 1) };
+    order[d] = { key, vip: all.filter((i) => IS_VIP[i] === 1), gen: all.filter((i) => IS_VIP[i] !== 1 && IS_WHEEL[i] !== 1) };
     sellOrder[d] = { vip: order[d].vip, gen: order[d].gen };
     nextK[d] = { vip: 0, gen: 0 };
-    soldN[d] = 0;
+    soldN[d] = WHEEL_N; // 휠체어석은 처음부터 팔린 자리(앱 판매 없음)
     book[d] = newBook(d);
+    for (let i = 0; i < N; i++) if (IS_WHEEL[i] === 1) book[d].first[i] = -Infinity; // 휠체어석: 처음부터 팔린 자리(앱 판매 없음)
     fullAt[d] = Infinity;
     fullDirty[d] = true;
   }
@@ -926,9 +947,11 @@ export const sim = {
     myReact = Math.max(myReact, t - openAt); // 맨 뒤로 들어가면 늦게 누른 것과 같아요
     updateGate();
     const rank = fitRank(sim.pressedBy(t));
-    const ahead0 = Math.max(1, Math.round(rank - processedAt((t - openAt) / 1000)));
-    retime(t, entryMsOf(rank)); // 맨 뒤 순번에 맞춰 판매 시간표를 다시 짜요(보통 들어가기 전에 다 팔려요)
-    return { rank, lateMs: Math.max(0, t - openAt), luckMs: 0, joinedAt: t, ahead0, pushedBack: 1 };
+    const ticket = { rank, lateMs: Math.max(0, t - openAt), luckMs: 0, joinedAt: t, ahead0: 1, pushedBack: 1 };
+    if (P.rejoin) ticket.waitUntil = t + rejoinWaitMs(t); // 다시 접속한 사람 대기열(12-05)
+    ticket.ahead0 = Math.max(1, sim.queueAt(ticket, t).ahead);
+    retime(t, ticketEntryMs(ticket)); // 맨 뒤 순번에 맞춰 판매 시간표를 다시 짜요(보통 들어가기 전에 거의 다 팔려요)
+    return ticket;
   },
 
   /** t 때 대기열 모습. 숫자는 계단처럼(멈칫했다가 한꺼번에) 줄어요.
@@ -940,7 +963,10 @@ export const sim = {
     const sec = (t - openAt) / 1000;
     const rank = fitRank(ticket.rank);
     const total = Math.round(arrivedAt(sec)); // 지금까지 줄에 선 사람(빠른 사람 + 늦게 온 사람)
-    const ahead = Math.max(0, Math.round(rank - processedAt(sec)));
+    // 다시 접속한 사람 대기열(waitUntil): 순번 차례가 와도 그때까지는 앞사람이 1초에 drainPerSec 명씩 줄어요
+    const w = Number(ticket.waitUntil);
+    const waitAhead = Number.isFinite(w) && w > t ? Math.ceil((P.drainPerSec * (w - t)) / 1000) : 0;
+    const ahead = Math.max(0, Math.round(rank - processedAt(sec)), waitAhead);
     const behind = Math.max(0, total - rank - 1);
     const progress = ticket.ahead0 > 0 ? clamp01(1 - ahead / ticket.ahead0) : 1;
     return { ahead, behind, total, progress, etaMs: (ahead / P.drainPerSec) * 1000, done: ahead === 0 };
@@ -950,7 +976,7 @@ export const sim = {
    *  풀린 표가 떠 있는 동안은 그만큼 내려가요. leftByDate·seatsOf 와 같은 계산이에요. */
   soldShare(t) {
     need();
-    const total = N * DATE_IDS.length;
+    const total = (N - WHEEL_N) * DATE_IDS.length; // 휠체어석(앱 판매 없음)은 빼요
     return total > 0 ? clamp01(sim.soldBy(t) / total) : 0;
   },
 
@@ -969,7 +995,8 @@ export const sim = {
     ticket.rank = fitRank(Math.max(from, Math.min(Math.max(pressed, from), from + move)));
     myReact = Math.max(myReact, t - openAt); // 뒤로 밀리면 늦게 누른 것과 같아요
     updateGate();
-    retime(t, entryMsOf(ticket.rank)); // 밀린 순번에 맞춰 판매 시간표를 다시 짜요
+    if (P.rejoin) ticket.waitUntil = Math.max(Number(ticket.waitUntil) || 0, t + rejoinWaitMs(t)); // 다시 접속한 사람 대기열(12-05)
+    retime(t, ticketEntryMs(ticket)); // 밀린 순번에 맞춰 판매 시간표를 다시 짜요
     const after = sim.queueAt(ticket, t).ahead;
     ticket.ahead0 = Math.max(after, 1);
     ticket.pushedBack = (ticket.pushedBack || 0) + 1;
@@ -1005,7 +1032,7 @@ export const sim = {
     need();
     let n = 0;
     for (const d of DATE_IDS) n += N - freeCount(d, 0, N, t);
-    return n;
+    return Math.max(0, n - WHEEL_N * DATE_IDS.length); // 휠체어석(앱 판매 없음)은 안 쳐요
   },
 
   /** 구역 전체 좌석 수. */

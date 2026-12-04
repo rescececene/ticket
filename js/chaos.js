@@ -35,7 +35,7 @@
 //   'stale'     좌석 지도가 몇 ms 전 정보인지(눈에 보이는 빈자리가 이미 잡힌 자리 — 사례 16). 좌석 화면에 들어올 때 정해져요.
 //   'refresh'   좌석 지도 새로 고침(↻) 눌렀을 때 로딩 시간
 //   'seat'      좌석 누른 뒤 선택 표시까지(길수록 sim.check 에서 잘 뺏겨요)
-//   'confirm'   [좌석선택완료] 뒤 '잠시만 기다려 주세요.'(길수록 sim.tryGrab 에서 잘 뺏겨요)
+//   'confirm'   [좌석선택완료] 뒤 서버 확인(0.15~1.5초 — 0.3초 넘을 때만 화면이 '잠시만 기다려주세요.' 덮개를 띄워요). 길수록 sim.tryGrab 에서 잘 뺏겨요
 //   'pay'       결제 처리 중
 // roll(event) 의 event — '지금 이 일이 일어날까?'(true/false):
 //   'openStuck'  정각이 돼도 [예매하기]가 회색인 채로 남아서 화면 위 새로고침(↻, data-test="reload")을 눌러야 열림(사례 2·24)
@@ -43,15 +43,20 @@
 //   'payError'   결제 처리 뒤 한 번 튕김(사례 20·21·25). 연달아 두 번은 안 나요.
 //
 // 덤(안 써도 돼요): queueChecking(t) 대기 숫자가 한참 멈춰 있는 중인가, eta(ms) 예상 시간을 들쭉날쭉하게.
+// whenCalm(): '터치 안 됨'(멈춤)과 접속자 많음 안내 창이 다 끝나면 풀리는 Promise. 화면이 그림·칸을 칠하기 시작하기 전에 기다려요
+//   — 두 렉이 겹쳐 흐르면 결과 화면 '렉 때문에 잃은 시간'에 두 번 빠지니까요(12-05 검수 A4-6). 아무것도 없거나 렉이 꺼져 있으면 바로 풀려요.
 //
 // 저절로 하는 것(화면은 신경 안 써도 돼요)
-// - 화면 넘어갈 때(transition): 빙글빙글(가끔 끝나 갈 듯하다 다시 돌기), 뼈대만 먼저 보이기,
+// - 화면 넘어갈 때(transition): 빙글빙글(가끔 끝나 갈 듯하다 다시 돌기), 뼈대만 먼저 보이기(큰 사진 띠가 있는 날짜 화면으로 갈 때만),
 //   넘어가는 중 '접속 인원이 많아 대기 중입니다.' 창(저절로 닫힘), 새 화면이 뜬 뒤 '접속자가 많아…' 창([확인], 가끔 한 번 더),
 //   1~3초 아무 터치도 안 먹는 멈춤(그동안 화면 움직임도 같이 멈춰요 — #app.cx-frozen). 새로고침·뒤로 가기로 대기열로 돌아오면 긴 로딩(사례 13).
 //   [예매하기] 뒤(공연 상세 → 대기열·날짜)는 덮개를 얹지 않아요. 이동·불러오기 화면(진입 화면)이 그 자리예요.
+//   좌석 → 결제도 덮개·창·멈춤이 없어요 — [좌석선택완료] 확인(confirm)이 서버 기다림 몫이에요(12-04 밤 사용자 "결제화면 버퍼링 거의없이").
 // - 누름(wrapTap): 늦게 먹힘, 첫 터치 무시(다시 눌러야 — 사례 2), 연타하면 조금 더 늦어짐, 누르는 순간 멈춤.
 //   [예매하기]는 아무 표시 없이 가만히 있다가 넘어가요(먹통 — 사례 1). 멈춤은 넣지 않아요.
-//   좌석·구역·날짜 칸([data-seat]·[data-zone]·[data-date])은 아주 짧게만 늦추고 매번 바로 넘겨요(광클은 화면이 처리).
+//   구역·날짜 칸([data-zone]·[data-date])은 아주 짧게만(0~0.12초) 늦추고 매번 바로 넘겨요(광클은 화면이 처리). 좌석 칸([data-seat])은 늦춤 0
+//   — 좌석 화면이 'seat'(0.06~0.13초)로 늦춰요(12-05 검수 A4-4).
+//   data-quick="1" 단추([좌석선택완료])도 칸처럼 아주 짧게만 늦추고, 첫 터치 무시·누르는 순간 멈춤·연타로 늘이기가 없어요(12-05 검수 A4-1).
 //   .is-off·aria-disabled="true"·disabled 단추는 렉 없이 바로 반응해요('예매 오픈 전입니다.' 같은 안내).
 // - 대기열(queueHiccup): 숫자는 들쭉날쭉한 간격(0.6~2.6초)으로 새로 받고, 가끔 몇 초 동안 안 바뀌다 한꺼번에 줄어요(사례 11).
 //   숫자를 흐리게 만들지 않아요(설계서: 큰 숫자는 늘 진하게).
@@ -137,8 +142,9 @@ const TUNE = Object.freeze({
     react: [[0.65, 200, 700], [0.27, 700, 1400], [0.08, 1400, 2200]],
     // 좌석 누른 뒤 선택 표시까지(사례 16)
     seat: [[1, 60, 130]], // 11-27 사용자: "자리 누르면 결제 버튼 뜨는 거 너무 느려" → 0.5~1초 → "0.5~0.7초로" → 12-04 밤 "좌석 클릭하면 … 버퍼링 거의없이 바로 뜨면 좋겠어 · 구매하기 버튼 뜨는거" → 0.06~0.13초
-    // [좌석선택완료] 확인·결제 처리(근거 없음 → 짧게)
-    confirm: [[0.55, 1000, 2200], [0.33, 2200, 3800], [0.12, 3800, 5500]],
+    // [좌석선택완료] 확인·결제 처리(근거 없음 → 짧게). 확인은 12-04 밤 사용자 "좌석 클릭하면 결제화면 버퍼링 거의없이 바로" →
+    // 평균 약 0.37초 · 최대 1.5초(예전 1~5.5초, 12-05 검수 A4-1). 0.3초 안이면 좌석 화면이 덮개도 안 띄워요.
+    confirm: [[0.8, 150, 400], [0.17, 400, 900], [0.03, 900, 1500]],
     pay: [[0.55, 1000, 2200], [0.33, 2200, 3600], [0.12, 3600, 5000]],
     refresh: [[0.6, 700, 1600], [0.4, 1600, 3000]],
     // 진입 화면(이동 막대 멈칫·불러오기 더 걸림 — 사례 1·3)
@@ -216,7 +222,7 @@ const BUSY_TEXTS = Object.freeze([
   ['현재 접속자가 많아', '서비스 이용이 원활하지 않습니다.'],
   ['네트워크 연결이 원활하지 않습니다.'],
 ]);
-const WAIT_TEXTS = Object.freeze([['접속 인원이 많아 대기 중입니다.', '조금만 기다려주세요.'], ['잠시만 기다려 주세요.']]);
+const WAIT_TEXTS = Object.freeze([['접속 인원이 많아 대기 중입니다.', '조금만 기다려주세요.'], ['잠시만 기다려주세요.']]); // 실제 앱처럼 붙여 써요
 
 const freshOpen = () => ({ unlockDelay: 0, stuck: false, openedAt: null, off: null });
 const freshSnap = () => ({ at: -Infinity, next: 0 });
@@ -238,6 +244,7 @@ const state = {
   freezeEl: null,
   freezeSafety: 0, // 멈춤 안전장치 타이머(실제 시간)
   busy: null, // 지금 떠 있는 접속자 많음 안내(Promise) — 한 번에 하나만
+  busyPending: false, // 새 화면이 뜨자마자 띄울 접속자 많음 [확인] 창이 줄 서 있나(afterMount — whenCalm 이 기다려요)
   notices: new Set(),
   sheets: new Set(),
 };
@@ -364,15 +371,17 @@ function skeleton() {
   );
 }
 
-/** kind: 'white'(아무것도 없는 흰 화면) | 'load'(빙글빙글) | 'fill'(뼈대만) */
-function sheet(kind) {
+/** kind: 'white'(아무것도 없는 흰 화면) | 'load'(빙글빙글) | 'fill'(뼈대만)
+ *  skel: 뼈대(큰 그림 띠 + 제목·줄·상자)를 넣을까 — 그 모양인 날짜 화면으로 갈 때만(12-05 검수 A4-8). 없으면 '끝나 갈 듯' 순간엔 빈 흰 화면이에요. */
+function sheet(kind, skel = false) {
   const el = h('div', { class: `cx-sheet cx-${kind}`, style: { top: `${barBottom()}px` } });
   if (kind === 'white') el.setAttribute('aria-hidden', 'true');
   else {
     el.setAttribute('role', 'status');
     el.setAttribute('aria-label', '불러오는 중');
     el.dataset.test = 'loading';
-    el.append(skeleton(), h('i', { class: 'cx-ring', 'aria-hidden': 'true' }));
+    if (skel) el.append(skeleton());
+    el.append(h('i', { class: 'cx-ring', 'aria-hidden': 'true' }));
   }
   for (const type of ['wheel', 'touchmove']) el.addEventListener(type, stopEv, { passive: false });
   layer().append(el);
@@ -393,10 +402,10 @@ async function showWhite(ms) {
   return ms;
 }
 
-/** 빙글빙글. relapse 면 끝나 갈 듯 멈췄다가(뼈대만 잠깐) 다시 돌아요. */
-async function showLoad(ms, { relapse = false } = {}) {
+/** 빙글빙글. relapse 면 끝나 갈 듯 멈췄다가(뼈대만 잠깐 — skel 이 없으면 빈 흰 화면) 다시 돌아요. */
+async function showLoad(ms, { relapse = false, skel = false } = {}) {
   if (ms < 60) return 0;
-  const el = sheet('load');
+  const el = sheet('load', skel);
   if (relapse && ms >= 2400) {
     const a = Math.round(ms * between(0.55, 0.8));
     const gap = Math.round(between(350, 750));
@@ -412,10 +421,10 @@ async function showLoad(ms, { relapse = false } = {}) {
   return ms;
 }
 
-/** 뼈대(회색 칸)만 보이다가 내용이 늦게 채워져요. */
+/** 뼈대(회색 칸)만 보이다가 내용이 늦게 채워져요(날짜 화면으로 갈 때만 불러요). */
 async function showFill(ms) {
   if (ms < 60) return 0;
-  const el = sheet('fill');
+  const el = sheet('fill', true);
   await clock.sleep(ms);
   dropSheet(el);
   return ms;
@@ -515,6 +524,7 @@ function closeNotices() {
 /** 화면이 넘어갈 때·새 판에서 남은 덮개를 다 걷어요. */
 function resetVisuals() {
   state.gen += 1;
+  state.busyPending = false;
   closeNotices();
   unfreeze();
   for (const el of [...state.sheets]) dropSheet(el);
@@ -585,8 +595,8 @@ function settleOpen() {
 // ── 화면 넘어갈 때 ───────────────────────────────────────────
 const LOAD_SCALE = Object.freeze({ open: 0.3, date: 1, captcha: 0.6, zone: 1.15, seat: 0.85, pay: 0.75 });
 
-/** 새 화면이 다 그려진 뒤 할 일(창). */
-function afterMount(to, fn) {
+/** 새 화면이 다 그려진 뒤 할 일(창). 끝내 그 화면이 안 뜨면(1초쯤) 그만두고 giveUp. */
+function afterMount(to, fn, giveUp = () => {}) {
   const g = state.gen;
   let tries = 0;
   const tick = () => {
@@ -594,6 +604,7 @@ function afterMount(to, fn) {
     const app = $('app');
     if (screenName() === to && !(app && app.dataset.busy === '1')) fn();
     else if (tries++ < 40) setTimeout(tick, 25);
+    else giveUp();
   };
   setTimeout(tick, 0);
 }
@@ -626,14 +637,18 @@ async function runTransition(from, to) {
     spend(ms);
     return;
   }
+  // 좌석 → 결제: [좌석선택완료] 확인(confirm)이 서버 기다림 몫이라 빙글빙글·뼈대·접속자 많음 창·멈춤을 더 얹지 않아요
+  // (12-04 밤 사용자 "좌석 클릭하면 결제화면 버퍼링 거의없이 바로 뜨면 좋겠어 · 구매하기 버튼 뜨는거" — 12-05 검수 A4-1)
+  if (from === 'seat' && to === 'pay') return;
 
   let fx = 0;
   const scale = from === 'seat' && to === 'zone' ? 0.5 : (LOAD_SCALE[to] ?? 0.5);
   const quiet = to === 'open'; // 공연 상세는 오픈 전이라 가볍게만(렉으로 적지도 않아요)
+  const hero = to === 'date'; // 큰 사진 띠가 있는 화면은 날짜 화면뿐 — 뼈대(큰 그림 칸)는 거기로 갈 때만(12-05 검수 A4-8)
 
   // 긴 로딩(사례 1·3·24)
   if (gate('load', (t.load || 0) * (quiet ? 0.6 : 1))) {
-    const ms = await showLoad(squeeze(tier('loadMs', t.loadMs) * scale), { relapse: !quiet && gate('relapse', t.relapse) });
+    const ms = await showLoad(squeeze(tier('loadMs', t.loadMs) * scale), { relapse: !quiet && gate('relapse', t.relapse), skel: hero });
     if (ms && !quiet) {
       note('load', ms, 1);
       spend(ms);
@@ -641,7 +656,7 @@ async function runTransition(from, to) {
     if (ms) fx++;
   }
   if (quiet) return;
-  if (fx < MAX_FX && gate('fill', t.fill)) {
+  if (fx < MAX_FX && hero && gate('fill', t.fill)) {
     const ms = await showFill(squeeze(tier('fillMs', t.fillMs)));
     if (ms) {
       note('paint', ms, 1);
@@ -669,7 +684,15 @@ async function runTransition(from, to) {
   if (to === 'zone' || to === 'date') resetSnap('count', now);
 
   if (busyAfter) {
-    afterMount(to, () => chaos.busyNotice(to));
+    // 새 화면이 뜨자마자 [확인] 창을 띄워요. 그때까지 화면의 칠하기가 기다리게(whenCalm) 줄 서 있다고 적어 둬요.
+    state.busyPending = true;
+    afterMount(
+      to,
+      () => chaos.busyNotice(to),
+      () => {
+        state.busyPending = false;
+      },
+    );
   } else if (fx < MAX_FX && gate('freezeAfter', t.freezeAfter)) {
     // 새 화면은 떴는데 1~3초 동안 아무 터치도 안 먹어요(덮개가 먼저 깔려요 — 사례 26)
     freeze(squeeze(tier('freezeMs', t.freezeMs)));
@@ -681,11 +704,13 @@ function isOff(el) {
   return !!el && el.nodeType === 1 && (el.classList.contains('is-off') || el.getAttribute('aria-disabled') === 'true' || el.disabled === true);
 }
 
-/** 'off'(회색 단추: 바로) | 'grid'(좌석·구역·날짜 칸: 아주 짧게) | 'book' | 'tap' */
+/** 'off'(회색 단추: 바로) | 'grid'(좌석·구역·날짜 칸 · data-quick 단추: 아주 짧게) | 'book' | 'tap' */
 function tapKind(target, ev) {
   const t = ev && ev.target instanceof Element ? ev.target : null;
   const btn = t ? t.closest('button, [role="button"], a, [data-test]') : null;
   if (isOff(target) || (btn && target.contains(btn) && isOff(btn))) return 'off';
+  // [좌석선택완료](data-quick="1"): 칸처럼 짧은 누름 — 첫 터치 무시·누르는 순간 멈춤·연타로 늘이기 없음(12-05 검수 A4-1)
+  if (target.dataset && target.dataset.quick === '1') return 'grid';
   const cell = t ? t.closest('[data-seat], [data-zone], [data-date]') : null;
   if (cell && cell !== target && target.contains(cell)) return 'grid';
   if (target.dataset && (target.dataset.test === 'book' || target.dataset.test === 'wait-book')) return 'book'; // 시트 '티켓 예매하기'도 같은 먹통
@@ -713,6 +738,34 @@ export const chaos = {
   frozenLeft() {
     return state.freezeEl ? Math.max(0, state.frozenUntil - clock.now()) : 0;
   },
+  /** '터치 안 됨'(멈춤)과 접속자 많음 안내 창(넘어가는 중에 정해져 새 화면이 뜨자마자 뜰 창 포함)이 다 끝나면 풀리는 Promise.
+   *  구역·좌석·날짜·보안문자 화면이 칠하기(그림이 늦게 뜸)를 시작하기 전에 기다려요 — 멈춘 앱은 그리지도 않고,
+   *  두 렉이 동시에 흐르면 '렉 때문에 잃은 시간'에 두 번 빠지니까요(12-05 검수 A4-6). 기다리는 사이 새 멈춤·창이 생기면 그것도 기다려요.
+   *  렉이 꺼져 있거나 아무것도 없으면 바로 풀려요. 화면이 넘어가면(state.gen 이 바뀌면) 바로 풀려요
+   *  — 부른 화면은 이미 내려가서 ctx.sleep·ctx.after 가 아무것도 안 해요. */
+  whenCalm() {
+    if (!state.on) return Promise.resolve();
+    const g = state.gen;
+    return (async () => {
+      for (let i = 0; i < 4000; i++) {
+        if (state.gen !== g) return;
+        if (state.busy) {
+          await state.busy.catch(() => {});
+          continue;
+        }
+        if (state.busyPending) {
+          await new Promise((r) => setTimeout(r, 25)); // 새 화면이 뜨면 곧(길어야 1초쯤) 창이 떠요
+          continue;
+        }
+        const left = chaos.frozenLeft();
+        if (left > 0) {
+          await new Promise((r) => setTimeout(r, Math.max(4, Math.min(clock.toReal(left), 100))));
+          continue;
+        }
+        return;
+      }
+    })();
+  },
   /** 시험용으로 들여다보기. */
   get debug() {
     return {
@@ -722,6 +775,8 @@ export const chaos = {
       streak: { ...state.streak },
       frozenUntil: state.frozenUntil,
       frozenEl: !!state.freezeEl,
+      busy: !!state.busy,
+      busyPending: state.busyPending,
       notices: state.notices.size,
       sheets: state.sheets.size,
       queueNext: state.q.next,
@@ -779,9 +834,11 @@ export const chaos = {
       return handler(ev, { tapAt, firedAt, lagMs: Math.max(0, firedAt - tapAt) });
     };
 
-    // 좌석·구역·날짜 칸: 아주 짧게만 늦추고 매번 넘겨요(광클·반응 늦음은 화면이 'seat'·'zone'·'date' 로 해요)
+    // 구역·날짜 칸 · data-quick 단추: 아주 짧게만 늦추고 매번 넘겨요(광클·반응 늦음은 화면이 'seat'·'zone'·'date' 로 해요).
+    // 좌석 칸은 늦춤 0 — 좌석 화면의 'seat'(0.06~0.13초)만 받아요(두 겹이면 띠가 0.25초까지 늦었어요 — 12-05 검수 A4-4·A6-7).
     const quick = async (ev, tapAt) => {
-      const d = tier('grid', T().grid);
+      const onSeat = ev && ev.target instanceof Element && !!ev.target.closest('[data-seat]');
+      const d = onSeat ? 0 : tier('grid', T().grid);
       if (d >= 16) await clock.sleep(d);
       if (!dead) fire(ev, tapAt);
     };
@@ -1002,6 +1059,7 @@ export const chaos = {
    *  where: 부른 화면 이름. 닫히면 끝나는 Promise. 이미 떠 있으면 새로 띄우지 않고 그 창이 닫힐 때 같이 끝나요. */
   busyNotice(where) {
     void where;
+    state.busyPending = false; // 줄 서 있던 창이 이제 떠요(또는 이미 떠 있는 창을 같이 기다려요)
     if (!state.on || !T().busy) return Promise.resolve();
     if (state.busy) return state.busy;
     const run = (async () => {

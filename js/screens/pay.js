@@ -203,8 +203,9 @@ export default {
 
     ctx.tap(pay, async () => {
       if (paying || ended) return;
-      if (!method) return ctx.toast('결제 수단을 선택해 주세요.');
-      if (!agree.checked) return ctx.toast('결제 진행에 동의해 주세요.');
+      // 알림은 밑을 막지 않아서(base.css .toast) 알림이 동의 줄 위에 떠 있어도 동의 줄이 바로 눌려요(12-05 검수)
+      if (!method) return ctx.toast('결제 수단을 선택해주세요.');
+      if (!agree.checked) return ctx.toast('필수 항목에 동의해주세요.'); // 공연 상세 동의 칸과 같은 글
       paying = true;
       pay.classList.add('is-wait');
       // 가끔 '현재 접속자가 많아…' 안내가 먼저 떠요(렉 연출가가 정해요). 그사이에도 남은 시간은 줄어요.
@@ -238,7 +239,7 @@ export default {
       }
 
       // 오래 걸리면 안내 글이 바뀌어요(실제 앱처럼)
-      if (lag > 2500) ctx.after(base + 2000, () => wait.set('잠시만 기다려 주세요.'));
+      if (lag > 2500) ctx.after(base + 2000, () => wait.set('잠시만 기다려주세요.'));
       await ctx.sleep(base + lag);
       wait.close();
       pay.classList.remove('is-wait');

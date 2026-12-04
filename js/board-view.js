@@ -91,14 +91,14 @@ function num(v) {
 
 const n0 = (v) => Math.round(Number(v) || 0).toLocaleString('ko-KR');
 
-/** 걸린 시간 글 — 결과 화면(resultcard.js 의 dur)과 같은 모양: 41.3초 · 1분 05.3초 */
-function dur(ms) {
+/** 걸린 시간 글 — 결과 화면(resultcard.js 의 dur)과 같은 모양: 41.3초 · 1분 5.3초(초 앞에 0 을 안 붙여요 — 12-05 검수) */
+export function dur(ms) {
   // 0.1초로 먼저 반올림해야 59.95초가 '60.0초'·'1분 60.0초'로 안 나와요
   const tenths = Math.round(Math.max(0, Number(ms) || 0) / 100);
   if (tenths < 600) return `${(tenths / 10).toFixed(1)}초`;
   const m = Math.floor(tenths / 600);
   const rest = (tenths - m * 600) / 10;
-  return `${m}분 ${rest < 10 ? '0' : ''}${rest.toFixed(1)}초`;
+  return `${m}분 ${rest.toFixed(1)}초`;
 }
 
 function seatText(seat) {
@@ -269,17 +269,30 @@ export function mountBoard(el, data, opts = {}) {
   function headline(d) {
     const a = d.all;
     const okN = a.of ?? 0;
-    const triesTxt = a.tally ? ` / 도전 ${n0(a.tally.tries)}번` : '';
     const note = d.saved === false && NOT_RECORDED.has(d.why) ? '이번 기록은 순위에 남지 않았어요.' : '';
     const ok = okOf(d);
-    if (ok === false) return { parts: ['이번엔 실패', `전체 성공 ${n0(okN)}명${triesTxt}`], note };
+    // 12-05 검수: 도전 수(번)는 바로 아래 성공률 줄이 보여 줘요 — 맨 위 줄에는 사람 수(명)만 둬서 '명'과 '번'이 섞이지 않게
+    const people = `성공한 사람 ${n0(okN)}명`;
+    if (ok === false) return { parts: ['이번엔 실패', people], note };
     const mine = a.rank != null && d.workMs != null ? { rank: a.rank, ms: d.workMs, total: d.totalMs } : a.me;
     if (mine) {
       const parts = [`전체 ${n0(Math.max(okN, mine.rank))}명 중 ${n0(mine.rank)}등`, `실제 ${dur(mine.ms)}`];
       if (mine.total != null) parts.push({ text: `전체 ${dur(mine.total)}`, cls: 'is-sub' });
       return { parts, note };
     }
-    return { parts: [`전체 성공 ${n0(okN)}명${triesTxt}`], note };
+    return { parts: [people], note };
+  }
+
+  /** 조각들을 한 줄 글로: 조각마다 줄이 안 바뀌고(nowrap), 구분 점 '·'는 다음 조각 맨 앞에 붙어요 —
+   *  좁은 폰에서 줄이 바뀌어도 점이 줄 끝에 홀로 남지 않아요(12-05 검수). 조각 사이 빈칸에서만 줄이 바뀌어요. */
+  function joinParts(el, parts, partCls) {
+    parts.forEach((p, i) => {
+      const obj = p && typeof p === 'object' && !(p instanceof Node) ? p : null;
+      const body = obj ? obj.text : p;
+      if (i) el.append(' ');
+      el.append(h('span', { class: `${partCls}${obj && obj.cls ? ` ${obj.cls}` : ''}` }, i ? '· ' : null, body));
+    });
+    return el;
   }
 
   /* 예매 성공률 한 줄 — "전체 예매 성공률 35% · 도전 268번 · 성공 95번" */
@@ -287,12 +300,8 @@ export function mountBoard(el, data, opts = {}) {
     const tl = d.all.tally;
     if (!tl) return null;
     const pct = tl.tries > 0 ? `${Math.round((tl.okRuns / tl.tries) * 100)}%` : '–';
-    const p = h('p', { class: 'bd-rate', 'data-test': 'board-rate' });
-    [h('span', { class: 'bd-rate-main' }, '전체 예매 성공률 ', h('b', null, pct)), `도전 ${n0(tl.tries)}번`, `성공 ${n0(tl.okRuns)}번`].forEach((part, i) => {
-      if (i) p.append(' · ');
-      p.append(typeof part === 'string' ? h('span', { class: 'bd-rate-part' }, part) : part);
-    });
-    return p;
+    const main = [document.createTextNode('전체 예매 성공률 '), h('b', null, pct)];
+    return joinParts(h('p', { class: 'bd-rate', 'data-test': 'board-rate' }), [{ text: main, cls: 'bd-rate-main' }, `도전 ${n0(tl.tries)}번`, `성공 ${n0(tl.okRuns)}번`], 'bd-rate-part');
   }
 
   /* 내 줄이 목록에 안 보일 때 아래에 붙이는 줄(목록은 사람마다 전체 최고 기록이라 '내 최고 기록') */
@@ -415,13 +424,8 @@ export function mountBoard(el, data, opts = {}) {
     }
     const d = st.d;
     const hl = headline(d);
-    const head = h('h2', { class: 'bd-head', 'data-test': 'board-head' });
-    hl.parts.forEach((p, i) => {
-      const sub = typeof p === 'object' && p ? p : null;
-      // 점 앞에서는 줄이 안 바뀌고(붙는 빈칸), 점 뒤에서만 바뀌어요
-      if (i) head.append(sub ? h('span', { class: 'bd-head-dot is-sub' }, ' · ') : ' · ');
-      head.append(h('span', { class: `bd-head-part${sub && sub.cls ? ` ${sub.cls}` : ''}` }, sub ? sub.text : p));
-    });
+    // 조각마다 줄이 안 바뀌고, 점은 다음 조각 맨 앞('· 실제 36.8초') — 좁은 폰에서도 줄 끝에 점만 남지 않아요(12-05 검수)
+    const head = joinParts(h('h2', { class: 'bd-head', 'data-test': 'board-head' }), hl.parts, 'bd-head-part');
 
     const all = d.all.rows;
     const view = st.open ? all : all.slice(0, shown);

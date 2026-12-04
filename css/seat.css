@@ -9,18 +9,36 @@
   background: #ffffff;
 }
 
+/* 맨 위: 왼쪽 동그란 ←(날짜 다시 선택 — 보안문자 ← 와 같은 ui.round) + 공연 이름 · 날짜 회차 */
 .screen-zone .zn-head {
-  padding: 14px 20px 13px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px 13px 19px; /* ← 는 보안문자 화면 ← 와 같은 왼쪽 19px */
   border-bottom: 8px solid var(--fill);
 }
 
+.screen-zone .zn-back {
+  flex: none;
+}
+
+.screen-zone .zn-headtext {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 공연 이름은 두 줄까지(그보다 길면 둘째 줄 끝에 …) — 한 줄로 자르면 '[겨울 : 눈…'처럼 이름 끝이 늘 잘렸어요(12-05 검수 A1-6) */
 .screen-zone .zn-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
   color: var(--text);
   font-size: 15px;
   font-weight: 700;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 21px;
+  white-space: normal;
 }
 
 .screen-zone .zn-sub {
@@ -263,6 +281,12 @@
   cursor: default;
 }
 
+/* 휠체어석 칸: 앱에서 안 파는 자리라 연두(빈자리) · 회색(팔림)과 다른 민트(구역 배치도 범례와 같은 색) — 누르면 '별도 예매' 안내만(12-05) */
+.screen-seat .st-seat.is-wheel {
+  background: var(--grade-wheel);
+  cursor: default;
+}
+
 /* 아직 안 칠해진 칸(회색 테두리만) */
 .screen-seat .st-seat.is-wait {
   background: #ffffff;
@@ -288,9 +312,9 @@
   transform: rotate(45deg);
 }
 
-/* 아래 띠(ui.dock): 좌석 정보 + [좌석선택완료] */
+/* 아래 띠(ui.dock): 좌석 정보 + [좌석선택완료] — 0.12초에 올라와요(12-04 밤 사용자 "구매하기 버튼 뜨는거 … 바로", 12-05 검수 A6-7) */
 .screen-seat .st-sheet {
-  animation: st-up 0.18s ease-out;
+  animation: st-up 0.12s ease-out;
 }
 
 .screen-seat .st-info {

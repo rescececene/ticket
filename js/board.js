@@ -750,7 +750,8 @@ function lagTotal(s) {
 
 /** 한 판 상태(app.js 의 session) → 보낼 결과 { ok, react_ms, queue_rank, lag_ms, seat, reason }. 못 찾은 값은 null.
  *  react_ms   내 반응(내 [예매하기]가 살아난 뒤 누르기까지): session.openInfo.reactMs → 없으면 log.open.lateMs
- *  queue_rank 처음 대기 순서(화면에 보인 '○번째', 1부터): log.queue.rank(앞에 선 사람 수) + 1
+ *  queue_rank 처음 대기 순서(화면에 보인 '○번째', 1부터): 대기 화면이 처음 그린 숫자(log.queue.firstShown — 12-05 검수: 결과 화면과 같게).
+ *             대기 화면을 건너뛴 판은 [예매하기]를 누른 순간 순번(log.queue.rank = 앞에 선 사람 수)의 0.6배(shownRank)
  *  lag_ms     렉 때문에 잃은 시간 합: session.lags 의 ms 합(결과 화면과 같아요)
  *  seat       성공한 판만: { date: '2027-02-19', grade: 'VIP' | '일반' | '휠체어', zone: 'F1'(공식 구역 이름), row, num }
  *  reason     실패한 판만: 'timeout' | 'soldout' | … (성공이면 null) */
@@ -763,10 +764,12 @@ export function resultFromState(s) {
   const ok = o.ok === true;
   const react = firstNum(info.reactMs, open.reactMs, open.lateMs);
   const rank = firstNum(obj(L.queue).rank, obj(st.ticket).rank);
+  const seen = obj(L.queue).firstShown; // 대기 화면이 처음 그린 숫자(queue.js)
+  const firstShown = typeof seen === 'number' && Number.isFinite(seen) && seen >= 1 ? Math.round(seen) : null;
   return {
     ok,
     react_ms: react == null ? null : Math.max(0, Math.round(react)),
-    queue_rank: rank == null ? null : shownRank(rank), // 화면에 보인 순번(실제의 0.6배)
+    queue_rank: firstShown ?? (rank == null ? null : shownRank(rank)), // 화면에 보인 순번(실제의 0.6배) — 결과 화면 '처음 대기 순서'와 같아요
     lag_ms: lagTotal(st),
     seat: ok ? seatOf(st) : null,
     reason: ok ? null : reasonCode(o),

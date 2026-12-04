@@ -8,11 +8,16 @@
   background: #ffffff;
 }
 
-/* 어두운 사진 띠(넘어가는 그림 넷 · 점 넷 · 공연 이름 · 장소) */
+/* 어두운 사진 띠(넘어가는 그림 넷 · 점 넷 · 공연 이름 · 장소)
+   공연 이름은 두 줄까지 다 보여요(12-05 검수: 한 줄 … 로 잘려 '눈송이'가 안 보였어요). 장소는 이름 바로 아래에 따라와요
+   — 그림·점은 띠 위에 떠 있고(absolute), 이름·장소만 위에서 54px 부터 차례로 쌓여요. */
 .screen-date .dt-hero {
   position: relative;
+  display: flex;
+  flex-direction: column;
   flex: none;
   height: 136px;
+  padding: 54px 17px 0;
   overflow: hidden;
   background: #1a1023;
   color: #ffffff;
@@ -130,17 +135,19 @@
 
 .screen-date .dt-title,
 .screen-date .dt-venue {
-  position: absolute;
+  position: relative;
   z-index: 1;
-  left: 17px;
-  right: 17px;
+  flex: none;
+  min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
+/* 두 줄까지(그보다 길면 둘째 줄 끝에 …) — 공연 이름 끝 '[겨울 : 눈송이] 인 서울'은 한 덩이(.nobr — app.js 가 묶어요)라 둘째 줄에 통째로 와요 */
 .screen-date .dt-title {
-  top: 54px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   font-size: 17px;
   font-weight: 700;
   line-height: 24px;
@@ -148,11 +155,13 @@
 }
 
 .screen-date .dt-venue {
-  top: 82px;
+  margin-top: 4px;
   color: rgba(255, 255, 255, 0.66);
   font-size: 13px;
   line-height: 18px;
   letter-spacing: -0.02em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 @keyframes dt-slide {

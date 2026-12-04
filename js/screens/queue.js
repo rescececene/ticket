@@ -24,10 +24,12 @@ const AWAY_MS = 60000; // 이보다 오래 다른 앱에 가 있었으면 뒤로
 const BAR_MIN = 0.02; // 막대 최소(2%)
 const TIP_TEXT = '전체 좌석 중 예매된 좌석 비율이에요.';
 
-/** 예매율(0~1) → 화면 정수 %. 다 안 팔렸으면 99% 를 넘지 않고, 하나라도 팔렸으면 0% 로 내리지 않아요. */
-function ratePct(share) {
+/** 예매율(0~1) → 화면 정수 %. 다 안 팔렸으면 99% 를 넘지 않고, 하나라도 팔렸으면 0% 로 내리지 않아요(0.5% 아래도 1% — 12-05 검수).
+ *  결과 화면 '들어갔을 때 이미 ○%가 팔려 있었어요'(resultcard.js soldPct)도 같은 규칙이에요. */
+export function ratePct(share) {
   const x = Math.max(0, Math.min(1, Number(share) || 0));
   if (x >= 1) return 100;
+  if (x > 0 && x < 0.005) return 1;
   return Math.min(99, Math.round(x * 100));
 }
 
@@ -88,6 +90,11 @@ export default {
       const shown = shownRank(ahead) ?? mine; // 보이는 순번(실제의 0.6배)
       num.textContent = fmt.num(shown);
       num.dataset.ahead = String(ahead);
+      // 처음 그린 숫자를 적어 둬요 → 결과 화면 '처음 대기 순서' · 순위 서버 queue_rank 가 이 숫자(12-05 검수: 결과가 화면에서 본 적 없는
+      // [예매하기] 순간 순번이라 3~7% 컸어요). 새로고침·뒤로 가기로 다시 와도 log 는 이어져서 처음 값 그대로예요.
+      // 대기 화면을 건너뛴 판(open.js skipQueue)이나, 들어오자마자 차례라 기다리지 않은 판은 안 적어요 → 결과는 누른 순간 순번(예전 그대로).
+      const q = s.log.queue;
+      if (q.firstShown == null && !st.done && !(s.log.open && s.log.open.skipQueue)) q.firstShown = shown;
       fill.style.width = `${(p * 100).toFixed(2)}%`;
       bar.dataset.p = p.toFixed(3);
       bar.setAttribute('aria-valuenow', String(Math.round(p * 100)));

@@ -14,14 +14,17 @@
 // - 맨 위 검은 띠: 흐름 화면(open~pay)에는 오른쪽 '나가기'만, 처음·결과 화면에는 왼쪽 작은 '연습용'만 보여요.
 //   '나가기'를 누르면 연습을 그만두고 처음 화면으로 가요(로딩 중에도 눌려요).
 // - 화면별 머문 시간(session.time), 지나온 길(session.trail), 화면 넘어갈 때 걸린 시간(session.loads, session.lagMs)
+// - 화면이 그려지면 공연 이름 끝 '[겨울 : 눈송이] 인 서울'을 줄이 안 바뀌는 한 덩이로 묶어요(keepTitle — 화면은 show.title 을 그대로 쓰면 돼요)
 // - 새로고침해도 처음으로 안 돌아가요: 진행 중이면 sessionStorage 에 적어 두었다가, 다시 열리면 대기열 맨 뒤로 이어 가요.
+//   판(자격 · 판매 시간표 · 기록)은 이어 가고, 렉 난수와 화면 난수(보안문자 글자 · 좌석 칠하는 순서)는 새로고침마다 새로 뽑아요.
 // - 휴대폰 뒤로 가기: 공연 상세(오픈 대기) 화면에서는 처음 화면으로, 대기열 이후 화면에서는 대기열 맨 뒤로 밀려요.
 //   (이때 queue 화면 data 는 { reason: 'back' | 'refresh' })
 // - 다른 앱에 다녀오기(화면 숨김): 대기열 화면에서 60초 넘게(흉내 시간) 나가 있었을 때만 돌아온 순간 대기 순서가 뒤로 밀려요
 //   (sim.pushBack … force). 짧게 다녀오면 그대로예요. 나가 있는 동안 차례가 와도 돌아와야 날짜 화면으로 넘어가요.
 //   미는 건 대기열 화면(queue.js)이 해요. app.js 는 먼저 흉내 시계를 맞추고, 화면이 안 밀었으면 대신 밀어요(두 번 밀리지 않아요).
 // - 좌석 선택 제한 8분: 대기열을 지나 날짜 화면에 들어간 순간 sim.setDeadline(그 시각 + 8분). 시간이 지나면 어느 화면이든
-//   "좌석 선택 시간이 초과되었습니다." [확인] → 결과(실패 이유 'timeout'). 대기열로 밀려나면(뒤로 가기·새로고침) 제한이 지워지고
+//   "좌석 선택 시간이 초과되었습니다." [확인] → 결과(실패 이유 'timeout'). 그 창이 떠 있는 동안은 다른 예매 화면(TIMED)으로
+//   넘어가지 않아요(go 가 막아요). 대기열로 밀려나면(뒤로 가기·새로고침) 제한이 지워지고
 //   다시 날짜 화면에 들어갈 때 새로 8분이에요. 남은 시간은 sim.deadline(ms) 을 보면 돼요.
 
 import { clock } from './clock.js';
@@ -85,6 +88,8 @@ const runDiff = () => params.diff ?? FIXED.diff;
 // ── 한 판(세션) ────────────────────────────────────────────
 let session = null;
 let runNo = 0;
+let reloadNo = 0; // 이 판을 새로고침으로 이어 온 횟수(0 = 새로고침 없음) — 렉 난수 씨앗을 새로고침마다 바꿔요(setupRun)
+let chaosSeed = null; // 이 판 렉 난수 씨앗(시험용 window.__test.chaosSeed)
 
 /** 세션 모양 — 화면들이 ctx.session 으로 읽고 써요. */
 function newSession({ diff, seed, openAt }) {
@@ -130,15 +135,21 @@ function addLag(kind, ms = 0, n = 1) {
   L.n += Number(n) || 0;
 }
 
-/** 새 판 준비(이동은 안 해요). openAt 을 안 주면 지금부터 10초 뒤(고정). */
-function setupRun({ diff = runDiff(), openAt = null, seed = null } = {}) {
+/** 새 판 준비(이동은 안 해요). openAt 을 안 주면 지금부터 10초 뒤(고정).
+ *  reload: 새로고침으로 이어 가는 판이면 몇 번째 새로고침인지(resumeLive 가 줘요). 0 이면 보통 판. */
+function setupRun({ diff = runDiff(), openAt = null, seed = null, reload = 0 } = {}) {
   const d = DIFF_IDS.includes(diff) ? diff : FIXED.diff;
   const s = seed ?? params.seed ?? randomSeed();
   const at = openAt ?? clock.now() + FIXED.openDelayMs;
   dropTimeUp();
   session = newSession({ diff: d, seed: s, openAt: at });
   sim.init({ diff: d, seed: s, openAt: at });
-  chaos.config(d, { on: params.chaos, rng: createRng(s).fork('chaos'), clock, note: addLag });
+  // 렉 난수: 보통 판은 예전 그대로 'chaos'(같은 씨앗 = 같은 렉). 새로고침해서 이어 가는 판은 새로고침마다 다른 씨앗이에요
+  // (12-05 검수: 새로고침하면 판 처음의 렉이 똑같이 되풀이됐어요 — 실제로는 페이지를 새로 받을 때마다 달라요).
+  reloadNo = Math.max(0, Math.floor(Number(reload) || 0));
+  const chaosRng = createRng(s).fork(reloadNo > 0 ? `chaos#r${reloadNo}` : 'chaos');
+  chaosSeed = chaosRng.seed;
+  chaos.config(d, { on: params.chaos, rng: chaosRng, clock, note: addLag });
   return session;
 }
 
@@ -265,6 +276,8 @@ function saveLive() {
     screen: current.name,
     savedAt: Date.now(),
     simNow: clock.now(),
+    reloads: reloadNo, // 이 판을 새로고침으로 이어 온 횟수 — 다음 새로고침은 +1(렉 씨앗이 또 달라져요)
+    visits: { ...visits }, // 화면 방문 번호 — 새로고침 뒤에도 이어서 세요(화면 난수가 처음과 같게 되풀이되지 않게)
     s: {
       run: s.run, diff: s.diff, seed: s.seed, openAt: s.openAt,
       createdAt: s.createdAt, log: s.log, time: s.time, trail: s.trail, loads: s.loads, lagMs: s.lagMs, lags: s.lags,
@@ -303,6 +316,15 @@ function readLive() {
   }
 }
 
+/** 적어 둔 화면 방문 번호를 되살려요(줄지는 않아요). 이상한 값은 건너뛰어요. */
+function restoreVisits(v) {
+  if (!v || typeof v !== 'object') return;
+  for (const name of SCREENS) {
+    const n = Math.floor(Number(v[name]));
+    if (Number.isFinite(n) && n > (visits[name] || 0)) visits[name] = Math.min(n, 1e6);
+  }
+}
+
 /** 진행 중에 새로고침했으면 그 판을 다시 세워요. → { screen, data } | null */
 function resumeLive() {
   if (params.screen) return null;
@@ -310,7 +332,10 @@ function resumeLive() {
   if (!snap) return null;
   if (params.fast !== 1 && Number.isFinite(snap.simNow)) clock.jumpTo(snap.simNow + (Date.now() - snap.savedAt) * params.fast);
   const o = snap.s;
-  setupRun({ diff: o.diff, openAt: o.openAt, seed: o.seed });
+  // 새로고침은 페이지를 새로 받는 것 — 판(자격 · 판매 시간표 · 기록)은 이어 가고, 렉과 화면 난수는 새로 뽑아요(12-05 검수:
+  // 씨앗 · 판 번호 · 방문 번호가 처음과 같아서 보안문자 글자 · 좌석 칠하는 순서 · 렉이 새로고침 전과 똑같이 되풀이됐어요)
+  setupRun({ diff: o.diff, openAt: o.openAt, seed: o.seed, reload: Math.max(0, Math.floor(Number(snap.reloads) || 0)) + 1 });
+  restoreVisits(snap.visits);
   Object.assign(session, {
     run: o.run || session.run,
     createdAt: o.createdAt ?? session.createdAt,
@@ -473,11 +498,27 @@ function mountScreen(entry, data) {
   const { name, mod } = entry;
   try {
     const r = mod.mount($screen, makeCtx(entry), data);
-    if (r && typeof r.then === 'function') r.catch((err) => console.error(`[app] ${name} 화면을 그리다 오류가 났어요`, err));
+    if (r && typeof r.then === 'function') r.then(() => keepTitle(entry), (err) => console.error(`[app] ${name} 화면을 그리다 오류가 났어요`, err));
   } catch (err) {
     console.error(`[app] ${name} 화면을 그리다 오류가 났어요`, err);
   }
+  keepTitle(entry);
   saveLive();
+}
+
+/** 공연 이름 끝 '[겨울 : 눈송이] 인 서울'(show.js titleKeep)이 줄 사이에서 쪼개지지 않게 한 덩이로 묶어요 — 화면마다(처음 · 대기 ·
+ *  날짜 · 구역 · 결제 …) 공연 이름을 그대로 써서 여기서 한꺼번에 해요. 그린 직후와 다음 그림 때(조금 늦게 그리는 화면) 두 번 봐요. */
+function keepTitle(entry) {
+  const run = () => {
+    if (current !== entry) return;
+    try {
+      ui.keepTogether($screen, SHOW.titleKeep);
+    } catch (err) {
+      console.error('[app] 공연 이름을 묶다 오류가 났어요', err);
+    }
+  };
+  run();
+  requestAnimationFrame(run);
 }
 
 // ── 화면 이동 ──────────────────────────────────────────────
@@ -503,6 +544,12 @@ const noLag = (from, to) => to === 'home' || (from === 'home' && to === 'open');
 async function go(name, data) {
   if (!SCREENS.includes(name)) {
     console.error(`[app] 없는 화면 이름이에요: ${name}`);
+    return false;
+  }
+  // '좌석 선택 시간이 초과되었습니다.' 창이 떠 있으면(줄 서 있어도) 다른 예매 화면으로 안 넘어가요 — [확인]을 눌러 결과로 가요
+  // (12-05 검수: 확인 중에 8분이 끝나도 좌석 · 결제 화면이 창 뒤로 넘어갔어요). 결과(finish) · 처음 화면(나가기)은 그대로예요.
+  if (timeUp && TIMED.includes(name)) {
+    trace('go-blocked', name);
     return false;
   }
   if (navigating) {
@@ -620,7 +667,7 @@ async function go(name, data) {
  *   ctx.frame(fn)            매 화면 그림마다(requestAnimationFrame) fn(지금 시각)
  *   ctx.on(대상, 'click', fn, opts)   이벤트 달기(저절로 떼어져요). 렉 없이 바로 반응해요.
  *   ctx.tap(대상, fn)         렉 있는 누름(chaos.wrapTap). fn(ev, { tapAt, firedAt, lagMs }) — 예매 단추·좌석·결제에 써요.
- *   ctx.toast(글, { kind, ms })   아래 짙은 회색 작은 알림
+ *   ctx.toast(글, { kind, ms })   아래 짙은 회색 작은 알림(누름을 막지 않아요 — 밑의 단추가 그대로 눌려요)
  *   ctx.modal({ title, body, actions })  알림창 → 누른 value 로 끝나는 Promise(화면이 내려가면 저절로 닫혀요)
  *   ctx.alert(글, { title, ok })        한 줄 알림창(예: '이미 선택된 좌석입니다.') → [확인]으로 끝나는 Promise
  *   ctx.loading(글)           검은 띠 아래 화면을 덮는 흰 로딩(글은 비워도 돼요) → { set(글), close() }
@@ -747,6 +794,9 @@ function prepareDirect(name) {
   s.ticket = sim.joinQueue(late, s.openAt + late);
   s.log.queue.rank = s.ticket.rank;
   if (name === 'queue') return;
+  // 결제·결과 바로가기는 잡은 좌석이 있어야 볼 게 있어요 → 이번 판을 '붙는 판'으로 정하고(sim.forceLuck — 시험용) 좌석을 잡아요
+  // (12-05 검수: 반응 0.42초 줄이라 대부분 떨어지는 판이 돼 '선택된 좌석이 없습니다.'만 떴어요). 다른 바로가기는 그대로 뽑기예요.
+  if (name === 'pay' || name === 'result') sim.forceLuck(0, now);
   if (TIMED.includes(name)) startDeadline(now); // 날짜 화면부터는 좌석 선택 8분이 이미 돌고 있어요
   const at = SCREENS.indexOf(name);
   if (at > SCREENS.indexOf('date')) {
@@ -810,6 +860,18 @@ function setupTest() {
     /** 좌석 선택 제한이 끝나는 시각(ms) | null */
     get deadline() {
       return sim.deadline;
+    },
+    /** 이번 판 렉 난수 씨앗 — 새로고침 없는 판은 createRng(seed).fork('chaos').seed, 새로고침마다 달라요 */
+    get chaosSeed() {
+      return chaosSeed;
+    },
+    /** 이번 판을 새로고침으로 이어 온 횟수(0 = 새로고침 없음) */
+    get reloads() {
+      return reloadNo;
+    },
+    /** 화면 방문 번호(새로고침해도 이어서 세요) — 화면 난수 ctx.rng 이름에 들어가요 */
+    get visits() {
+      return { ...visits };
     },
     go: (name, data) => go(name, data),
     captcha: null, // 보안문자 화면이 지금 답을 넣어요

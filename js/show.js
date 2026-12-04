@@ -6,11 +6,22 @@
 // 보여 주기만 바꿔요 — 안쪽 계산·순위 서버·새로고침 이어 가기는 실제 시계 그대로예요.
 // 결과 이미지·기록의 날짜(resultcard.js · board.js)도 실제 날짜 그대로예요.
 
-/** 시트 글·유의사항에 보이는 오픈 일시. kstText(SHOW_OPEN_KST) 와 같아야 해요. */
-export const SHOW_OPEN_LABEL = '12월 10일 오후 8시';
+// 12-05 사용자 "추천": 12/10 선예매가 끝난 뒤(한국 시간 12월 10일 오후 9시부터)는 12/11 일반 예매 연습이라 '12월 11일(금) 오후 8시'로 보여요.
+const SWITCH_TO_GENERAL = Date.UTC(2026, 11, 10, 12, 0, 0); // 2026-12-10 21:00 한국 시간
 
-/** 실제 선예매 오픈 = 2026-12-10 20:00:00 한국 시간(= 11:00 UTC), ms. */
-export const SHOW_OPEN_KST = Date.UTC(2026, 11, 10, 11, 0, 0);
+/** 지금(nowMs, 실제 시계) 연습에 보일 오픈 일시 → { label: 시트 글, date: 유의사항 · 공연 정보 글, kst: 그 시각(ms) }. */
+export function openFor(nowMs) {
+  return Number(nowMs) >= SWITCH_TO_GENERAL
+    ? { label: '12월 11일 오후 8시', date: '12월 11일(금) 오후 8시', kst: Date.UTC(2026, 11, 11, 11, 0, 0) } // 일반 예매
+    : { label: '12월 10일 오후 8시', date: '12월 10일(목) 오후 8시', kst: Date.UTC(2026, 11, 10, 11, 0, 0) }; // 팬클럽 선예매
+}
+const OPEN_NOW = openFor(Date.now());
+
+/** 시트 글·유의사항에 보이는 오픈 일시. kstText(SHOW_OPEN_KST) 와 같아야 해요. */
+export const SHOW_OPEN_LABEL = OPEN_NOW.label;
+
+/** 보이는 오픈 = 2026-12-10(또는 12/10 21시 뒤엔 12-11) 20:00:00 한국 시간(= 11:00 UTC), ms. */
+export const SHOW_OPEN_KST = OPEN_NOW.kst;
 
 /** 판 안의 시각 t(ms, 연습 시계) → 화면에 보일 시각(ms). 오픈 순간(openAt)이 SHOW_OPEN_KST 가 돼요. */
 export function shownTime(t, openAt) {
@@ -46,6 +57,11 @@ export function kstText(ms) {
 
 export const SHOW = Object.freeze({
   title: '2027 아이돌 컨텐츠 갤러리 콘서트 [겨울 : 눈송이] 인 서울',
+  // 공연 이름에서 줄이 바뀌면 안 되는 끝부분(title 끝과 같아야 해요). 화면이 그려지면 app.js 가 이 글을 한 덩이(<span class="nobr">)로
+  // 묶어서, 줄은 '콘서트' 뒤에서만 바뀌어요(12-05 검수: '[겨울 :' / '눈송이]' · '인' / '서울'처럼 쪼개졌어요).
+  // 줄바꿈 안 되는 빈칸(U+00A0)으로는 안 돼요 — 사파리(웹킷)는 keep-all 에서 괄호·쌍점 옆을 줄바꿈 자리로 써서 '[ / 겨울'처럼 쪼개고
+  // 다음 줄 맨 앞에 빈칸이 남아요(12-05 시험으로 확인).
+  titleKeep: '[겨울 : 눈송이] 인 서울',
   name: '아이돌 컨텐츠 갤러리 콘서트',
   artist: '아이돌 컨텐츠 갤러리',
   venue: '올림픽공원 올림픽홀',
@@ -53,7 +69,7 @@ export const SHOW = Object.freeze({
   time: '미정', // 공연 시간 — 발표 전
   round: '1회', // 회차 줄에 보일 이름(공연 시간이 발표 전이라 시간 대신)
   month: '2027.02', // 날짜 화면 달력 위 글자
-  openDate: '12월 10일(목) 오후 8시', // 예매(선예매) 오픈 일시 — 실제 공지 그대로(유의사항 끝 줄과 같아요)
+  openDate: OPEN_NOW.date, // 예매 오픈 일시 — 실제 공지 그대로(12/10 21시 전엔 '12월 10일(목) 오후 8시' 선예매, 뒤엔 '12월 11일(금) 오후 8시' 일반 예매)
   limit: '1인 1매', // 실제 예매 규칙
   priceNote: '※ 휠체어석 등급별 가격도 일반 좌석과 동일합니다.', // 공식 가격표 아래 글 그대로
   dates: Object.freeze([

@@ -1,5 +1,6 @@
 // 화면 도우미예요: 요소 만들기(h, svg), 아이콘, 실제 화면 공통 부품(진행 막대 · 점 목록 · 알약 · 동그란 버튼 ·
-// 두 칸 버튼 · 도구 줄 · 떠 있는 알약 · 아래 고정 띠 · 탭), 토스트, 가운데 창(modal · alert), 로딩 덮개, 뼈대 칸, 숫자·시간 글자.
+// 두 칸 버튼 · 도구 줄 · 떠 있는 알약 · 아래 고정 띠 · 탭), 한 덩이로 묶기(keepTogether), 토스트, 가운데 창(modal · alert), 로딩 덮개,
+// 뼈대 칸, 숫자·시간 글자.
 // 상태를 들고 있지 않아서 어디서 불러도 돼요. 모양(css)은 base.css 의 공통 부품을 써요. 목록과 쓰는 법: docs/ui-kit.md
 //
 //   h('button', { class: 'btn', 'data-test': 'next', type: 'button' }, '다음')
@@ -190,6 +191,32 @@ export function tabs(labels, selected = 0, { tests = [] } = {}) {
   return { el: h('div', { class: 'tabs', role: 'tablist' }, buttons), buttons, select };
 }
 
+/** root 안 글에서 phrase 를 찾아 줄이 안 바뀌는 한 덩이(<span class="nobr">)로 묶어요. 이미 묶인 곳은 건너뛰어요. 묶은 수를 돌려줘요.
+ *  예) 공연 이름 끝 '[겨울 : 눈송이] 인 서울'(show.js titleKeep — 화면이 그려질 때 app.js 가 불러요).
+ *  글자(textContent)는 그대로라 글을 읽는 시험·화면 읽기 프로그램에는 차이가 없어요. */
+export function keepTogether(root, phrase) {
+  if (!root || !phrase) return 0;
+  const hits = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const n = walker.currentNode;
+    const p = n.parentElement;
+    if (!p || p.namespaceURI !== 'http://www.w3.org/1999/xhtml' || p.closest('.nobr')) continue; // 그림(svg) 글 · 이미 묶인 글은 그대로
+    if (n.nodeValue && n.nodeValue.includes(phrase)) hits.push(n);
+  }
+  for (const n of hits) {
+    const text = n.nodeValue;
+    const i = text.indexOf(phrase);
+    const rest = text.slice(i + phrase.length);
+    const frag = document.createDocumentFragment();
+    if (i > 0) frag.append(text.slice(0, i));
+    frag.append(h('span', { class: 'nobr' }, phrase));
+    if (rest) frag.append(rest);
+    n.replaceWith(frag);
+  }
+  return hits.length;
+}
+
 // ── 숫자·시간 글자 ───────────────────────────────────────────
 
 const pad = (n, w = 2) => String(Math.floor(Math.abs(n))).padStart(w, '0');
@@ -241,21 +268,18 @@ export const fmt = {
 
 // ── 토스트 ─────────────────────────────────────────────────
 
-/** 아래쪽에 잠깐 뜨는 알림. kind: 'info' | 'good' | 'warn' | 'bad'. ms 는 실제 시간이에요. */
+/** 아래쪽에 잠깐 뜨는 알림. kind: 'info' | 'good' | 'warn' | 'bad'. ms 는 실제 시간이에요.
+ *  누름을 막지 않아요(base.css .toast pointer-events: none) — 알림 밑의 단추·체크 칸이 그대로 눌리고, 알림은 ms 뒤 저절로 사라져요. */
 export function toast(text, { ms = 2200, kind = 'info' } = {}) {
   const box = document.getElementById('toasts');
   if (!box) return null;
   const el = h('div', { class: `toast is-${kind}`, role: kind === 'bad' ? 'alert' : 'status', 'data-test': 'toast' }, text);
   box.append(el);
   while (box.children.length > 3) box.firstElementChild.remove();
-  const timer = setTimeout(() => {
+  setTimeout(() => {
     el.classList.add('out');
     setTimeout(() => el.remove(), 220);
   }, ms);
-  el.addEventListener('click', () => {
-    clearTimeout(timer);
-    el.remove();
-  });
   return el;
 }
 

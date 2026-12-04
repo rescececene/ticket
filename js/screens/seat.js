@@ -4,7 +4,7 @@
 //   오른쪽 아래 청록 "원하는 좌석이 없다면? ▷" → 다른 구역 선택 / 자동배정
 //   연두 칸을 누르면 선택 표시 + 아래에 좌석 정보·[좌석선택완료] 띠가 올라와요. 1인 1매라 한 자리만.
 // 시험 계약: 좌석마다 [data-test="seat"][data-seat="F1-2-5"][data-sold="0|1"](화면에 보이는 대로), 고른 좌석엔 [data-mine="1"],
-//   [data-test="next"] 좌석선택완료(고르기 전엔 .is-off), [data-test="back"] ← 구역 다시 고르기 → 'zone',
+//   [data-test="next"][data-quick="1"] 좌석선택완료(고르기 전엔 .is-off), [data-test="back"] ← 구역 다시 고르기 → 'zone',
 //   [data-test="map-refresh"] ↻, [data-test="left-view"] 잔여좌석보기, [data-test="price-view"] 좌석가격보기,
 //   [data-test="more"] 원하는 좌석이 없다면? → 창의 [data-test="modal-zone"] 다른 구역 · [data-test="modal-auto"] 자동배정(→ '이런 거에 의존하지 마세요..ㅠㅠ' 안내만, 배정은 안 해요).
 //   '이미 선택된 좌석입니다.'는 ctx.modal(확인 단추 main).
@@ -14,17 +14,23 @@
 //   - ↻ 누르면 chaos.reactionDelay('refresh') 만큼 로딩 뒤 최신(조금 전)으로. 내가 고른 행동이라 로딩 시간은 렉으로 빼지 않고
 //     횟수만 적어요(ctx.lag('remap', 0, 1) — 결과 화면 '좌석 새로고침').
 //   - 칸은 회색 테두리만 먼저 보이고 chaos.reactionDelay('paint') 뒤 아무 칸이나 무작위로 조각조각 칠해져요(11-27 사용자: "위에서부터 로딩되는 거 좀 그러네, 랜덤으로").
-//     아직 안 칠해진 칸은 눌러도 반응이 없어요(칠해진 칸만 눌려요). '터치 안 됨'으로 멈춰 있으면 칠하기는 멈춤이 풀린 뒤부터예요.
+//     아직 안 칠해진 칸은 눌러도 반응이 없어요(칠해진 칸만 눌려요). '터치 안 됨'·접속자 많음 창이 있으면 칠하기는 그게 끝난 뒤부터예요(chaos.whenCalm).
 //   - '터치 안 됨'(chaos.frozen) 동안은 지도도 안 바뀌어요(풀리면 다음 차례에 한꺼번에).
-//   - 좌석을 누르면 chaos.reactionDelay('seat') 뒤 sim.check → 실패면 '이미 선택된 좌석입니다.' 그사이 또 누르면(광클) 더 늦어져요.
-//   - [좌석선택완료] → '잠시만 기다려 주세요.'(chaos.reactionDelay('confirm')) → sim.tryGrab → 성공하면 session.seats · session.heldAt → 'pay'.
+//   - 좌석을 누르면 chaos.reactionDelay('seat')(0.06~0.13초) 뒤 sim.check → 실패면 '이미 선택된 좌석입니다.'
+//     그사이 또 누르면(광클) 조금 더 늦어져요(한 번에 0.08초 · 최대 0.16초). 늦음이 0.2초 넘을 때만 '버튼 늦게 먹힘'으로 적어요.
+//     이 화면에서 확인을 통과한 칸은 기억해 둬요(↻ 전까지) — 풀었다 다시 고르면 새로 판정하지 않아요(내 자리에 이선좌가 안 떠요).
+//     고른 지 0.4초 안에 같은 칸을 또 누른 건 광클로 보고 풀지 않아요.
+//   - [좌석선택완료](짧은 누름 — 첫 터치 무시·누를 때 멈춤 없음) → 서버 확인 chaos.reactionDelay('confirm')(0.15~1.5초)
+//     — 0.3초 넘을 때만 '잠시만 기다려주세요.' 덮개 → sim.tryGrab → 성공하면 session.seats · session.heldAt → 'pay'(넘어갈 때 덮개 없음).
+//     확인 중에 좌석 선택 8분이 끝났으면(tryGrab 'timeout') 이선좌 창 없이 그대로 — 시간 초과 창은 app.js 가 띄워요.
 // 진짜 매진(그 날짜가 다 팔렸고, 한동안 남아 있을 자리가 하나도 없음)이어도 막지 않고 이 화면에 들어와요(★★★ 3).
 //   - 그 날짜가 다 팔리면 바로 "매진되었습니다." [확인]([data-test="modal-soldout"]) → ctx.finish(false, 'soldout').
 //     들어올 때 이미 매진이면 들어오자마자 떠요(12-04 사용자: "자리 다팔리면 바로 매진되었습니다 떠야지").
 //     예전의 '옛 배치도 연두 칸 몇 개 · 3번 실패 · 20초 기다리기'는 없앴어요 — 매진인데 연두로 보이는 가짜 칸은 없어요.
-//   - 늦은 지도(최대 십몇 초 옛 정보)에 빈자리가 아직 보여도 기다리지 않아요 — 지도가 따라잡을 때까지 기다리면 매진 뒤 몇 초~십몇 초 늦게 떠서요.
-//     1초마다 · ↻ 뒤 · 실패 창을 닫은 뒤에 봐요.
-//   - 좌석을 고르는 중·확인 중·다른 창이 떠 있으면 끝난 뒤에 띄워요.
+//   - 늦은 지도(최대 십몇 초 옛 정보)가 따라잡기를 기다리지 않아요. 창을 띄우기 전에 지도를 지금 것으로 한 번에 다시 그려요
+//     — 창 뒤에 연두 칸이 남아 '자리가 보이는데 매진?'이 되지 않게(12-05 검수 A2-2). 1초마다 · ↻ 뒤 · 실패 창을 닫은 뒤에 봐요.
+//   - 좌석을 고른 채여도 진짜 매진이면 고른 칸을 풀고 바로 띄워요(고른 칸은 아직 내 자리가 아니에요 — 잡기는 [좌석선택완료] 때).
+//     누르고 기다리는 중·확인 중·다른 창이 떠 있으면 끝난 뒤에 띄워요.
 // 기록: ctx.bump('tries') 시도, ctx.bump('missed') 놓침, ctx.lag('sold', 0, 1) 이선좌 횟수, 들어왔는데 빈자리가 없으면 session.log.zone.empty += 1,
 //   자리를 잡으면 session.heldAt = 잡은 시각(흉내 시각 ms).
 
@@ -33,6 +39,10 @@ const GAP = 4; // 칸 사이
 const AISLE = 12; // 통로 더 띄우기
 const PITCH = CELL + GAP;
 const STEADY_MS = 10000; // 이만큼 넘게 남아 있을 자리가 하나도 없으면 진짜 매진(몇 초짜리 풀린 표는 안 쳐요) — 진짜 매진이면 기다리지 않고 바로 "매진되었습니다."
+const MASH_MS = 80; // 좌석 광클 벌(한 번에) — 최대 두 번까지(0.16초). 예전 0.35초 × 4번은 좌석 늦음(0.06~0.13초)의 몇 배였어요(12-05 검수 A4-2)
+const MASH_KEEP_MS = 400; // 고른 지 이만큼 안에 같은 칸을 또 누르면 광클로 보고 풀지 않아요(12-05 검수 A6-1)
+const TAP_LAG_MS = 200; // 누름 늦음이 이만큼 넘을 때만 '버튼 늦게 먹힘'으로 적어요(다른 단추와 같은 기준 — 12-05 검수 A4-5)
+const CONFIRM_COVER_MS = 300; // [좌석선택완료] 확인이 이보다 짧으면 '잠시만 기다려주세요.' 덮개를 안 띄워요(번쩍이지 않게 — 12-05 검수 A4-1)
 
 export default {
   mount(el, ctx) {
@@ -49,6 +59,8 @@ export default {
 
     let mapAt = 0; // 지도에 보이는 정보의 시각
     let picked = null; // 고른 좌석 id(1인 1매)
+    let pickedAt = -Infinity; // 고른 시각(흉내 ms) — 이보다 MASH_KEEP_MS 안에 같은 칸을 또 누르면 광클
+    const passed = new Set(); // 이 화면에서 sim.check 를 통과한 칸(↻ 로 지도를 새로 받을 때까지) — 다시 고르면 새로 판정하지 않아요
     let pending = null; // 눌러 놓고 반응을 기다리는 좌석
     let extraTaps = 0; // 기다리는 사이 더 누른 횟수(광클)
     let busy = false;
@@ -105,7 +117,8 @@ export default {
     const seatName = h('p', { class: 'st-seatname' });
     const seatGrade = h('span', { class: 'st-gradechip' });
     const seatPrice = h('b', { class: 'st-price' });
-    const next = h('button', { type: 'button', class: 'btn purple is-off', 'data-test': 'next' }, '좌석선택완료');
+    // data-quick: 짧은 누름(chaos.wrapTap — 첫 터치 무시·누르는 순간 멈춤·연타로 늘이기 없음, 12-05 검수 A4-1)
+    const next = h('button', { type: 'button', class: 'btn purple is-off', 'data-test': 'next', 'data-quick': '1' }, '좌석선택완료');
     const info = h('div', { class: 'st-info' }, seatName, h('p', { class: 'st-gp' }, seatGrade, seatPrice));
     let sheet = null; // 아래 띠(ui.dock) — 고를 때마다 새로 붙여서 띠 높이가 알약 자리에 반영돼요
 
@@ -148,10 +161,15 @@ export default {
           const on = (paintRank.get(seat.id) ?? 0) < paintedCount;
           const b = cells.get(seat.id);
           const st = states.get(seat.id);
-          const sold = picked !== seat.id && (!st || isSoldShown(seat.id, st));
+          // "매진되었습니다."를 띄운 뒤엔 모두 회색(몇 초짜리 풀린 표가 그 순간 비어 있어도 — 창과 지도가 맞게)
+          // 휠체어석은 앱에서 안 팔아요(실제로는 별도 예매 — 12-05 사용자 "추천" · "장애인석은 색깔도 다르게") → 늘 살 수 없는 칸이고, 색은 민트(구역 배치도 범례와 같아요)
+          const wheel = !!grid.wheel;
+          const sold = wheel || (picked !== seat.id && (ending || !st || isSoldShown(seat.id, st)));
           b.dataset.sold = sold ? '1' : '0';
+          if (wheel) b.dataset.wheel = '1';
           b.classList.toggle('is-wait', !on);
-          b.classList.toggle('is-sold', sold);
+          b.classList.toggle('is-sold', sold && !wheel);
+          b.classList.toggle('is-wheel', wheel);
           if (picked === seat.id) b.dataset.mine = '1';
           else delete b.dataset.mine;
           b.setAttribute('aria-pressed', String(picked === seat.id));
@@ -182,10 +200,11 @@ export default {
       seatPrice.textContent = fmt.won(z.price);
     }
 
-    /** 지도 새로 받기: at 때 모습, 칠하기는 wait 뒤 무작위 칸부터 조금씩. */
-    function loadMap(at, wait) {
+    /** 지도 새로 받기: at 때 모습, 칠하기는 wait 뒤 무작위 칸부터 조금씩. hold(Promise)를 주면 그게 풀린 뒤부터 wait 를 세요. */
+    function loadMap(at, wait, hold = null) {
       mapAt = at;
       known.clear();
+      passed.clear(); // 새 지도 — 확인을 통과했던 칸도 다시 판정해요
       if (picked && sim.isSold(s.date, picked, mapAt)) picked = null;
       paintedCount = 0;
       paintedAt.clear();
@@ -197,16 +216,21 @@ export default {
         paintUpTo(total);
       } else {
         // 무작위 조각 8~24번에 나눠 칠해요(다 칠해지기까지 대략 1.2초, 조각마다 들쭉날쭉 — 11-27 사용자: "다 채워지기까지 1.2초 정도")
-        const steps = Math.max(8, Math.min(24, Math.round(total / 25)));
-        const span = 1200; // 흉내 ms
-        let acc = 0;
-        for (let k = 1; k <= steps; k++) {
-          acc += (span / steps) * (0.6 + ctx.rng.next() * 0.8);
-          const upto = k === steps ? total : Math.round(((total * k) / steps) * (0.85 + ctx.rng.next() * 0.3));
-          ctx.after(wait + acc, () => {
-            if (gen === mapGen) paintUpTo(upto);
-          });
-        }
+        const start = () => {
+          if (gen !== mapGen || !ctx.alive()) return;
+          const steps = Math.max(8, Math.min(24, Math.round(total / 25)));
+          const span = 1200; // 흉내 ms
+          let acc = 0;
+          for (let k = 1; k <= steps; k++) {
+            acc += (span / steps) * (0.6 + ctx.rng.next() * 0.8);
+            const upto = k === steps ? total : Math.round(((total * k) / steps) * (0.85 + ctx.rng.next() * 0.3));
+            ctx.after(wait + acc, () => {
+              if (gen === mapGen) paintUpTo(upto);
+            });
+          }
+        };
+        if (hold) hold.then(start);
+        else start();
       }
       return free;
     }
@@ -218,17 +242,23 @@ export default {
     // 좌석 화면을 처음 본 때 — 떨어지는 판이면 그때부터 남은 자리가 빨리 빠져요(sim.seatView, 12-04 밤). 새로고침 대비로 바로 적어 둬요.
     if (sim.seatView(enterAt)) ctx.save();
     const paintWait = chaos.reactionDelay('paint');
-    // '터치 안 됨'으로 멈춰 있으면 칠하기는 멈춤이 풀린 뒤부터예요(멈춘 앱은 그리지도 않아요 — 두 렉이 겹쳐 두 번 빠지지 않게)
-    const paintHold = chaos.frozenLeft();
-    if (loadMap(enterAt - stale, paintHold + paintWait) === 0) s.log.zone.empty = (s.log.zone.empty || 0) + 1;
+    // '터치 안 됨'·접속자 많음 창이 있으면 칠하기는 그게 끝난 뒤부터예요(멈춘 앱은 그리지도 않아요 — 두 렉이 동시에 흘러 두 번 빠지지 않게, 12-05 검수 A4-6)
+    const calm = chaos.whenCalm();
+    if (loadMap(enterAt - stale, paintWait, calm) === 0) s.log.zone.empty = (s.log.zone.empty || 0) + 1;
     // 늦게 칠해진 시간은 칠하기가 시작될 때 적어요 — 그 전에 ←로 나가거나 ↻를 누르면 안 적어요(기다리지 않은 시간이 렉으로 빠지지 않게)
     const firstMap = mapGen;
-    if (paintWait > 0) ctx.after(paintHold + paintWait, () => mapGen === firstMap && ctx.lag('paint', paintWait, 1));
+    if (paintWait > 0) calm.then(() => ctx.after(paintWait, () => mapGen === firstMap && ctx.lag('paint', paintWait, 1)));
 
     // ── 진짜 매진이면 바로: "매진되었습니다." [확인] → 결과(실패 'soldout')
     async function endSoldOut() {
       ending = true;
       busy = true;
+      // 창 뒤 지도도 지금 것으로 한 번에(칠하기 기다림 없이) — 늦은 지도에 연두 칸이 남은 채로 창이 뜨지 않게(12-05 검수 A2-2)
+      mapAt = clock.now();
+      known.clear();
+      mapGen++; // 남은 조각 칠하기 · 늦게 칠해진 시간 적기는 그만
+      paintUpTo(paintOrder.length);
+      showSheet();
       const v = await ctx.modal({ body: '매진되었습니다.', actions: [{ label: '확인', value: 'soldout', main: true }], className: 'st-alert' });
       if (v === 'soldout') ctx.finish(false, 'soldout');
     }
@@ -237,7 +267,13 @@ export default {
     function watchSold(t) {
       if (ending || !ctx.alive()) return; // 이미 띄웠거나, 화면이 내려간 뒤(실패 창이 떠 있을 때 나가기·뒤로 가기)면 안 띄워요
       if (!soldOutNow(t)) return;
-      if (picked || pending || busy || popup) return; // 고르는 중·확인 중·창이 떠 있으면 끝난 뒤에
+      if (pending || busy || popup) return; // 누르고 기다리는 중·확인 중·창이 떠 있으면 끝난 뒤에
+      if (picked) {
+        // 고른 칸은 아직 내 자리가 아니에요(잡기는 [좌석선택완료] 때) — 다 팔렸으면 풀고 바로 매진 창(12-05 검수 A6-4)
+        known.add(picked);
+        passed.delete(picked);
+        picked = null;
+      }
       endSoldOut();
     }
     watchSold(enterAt); // 들어올 때 이미 매진이면 들어오자마자 떠요
@@ -280,51 +316,71 @@ export default {
       }
       if (busy || popup) return;
       if (picked === id) {
+        if (info.tapAt - pickedAt < MASH_KEEP_MS) return; // 고르자마자 또 누른 건 광클 — 풀지 않아요(12-05 검수 A6-1)
         picked = null;
         paint();
         showSheet();
         return;
       }
+      if (b.dataset.wheel === '1') {
+        // 휠체어석: 고르지 않고 안내만(12-05 사용자 "추천")
+        popup = true;
+        await ctx.modal({ body: '휠체어석은 별도 예매 좌석입니다.', actions: [{ label: '확인', value: 'ok', main: true }], className: 'st-alert' });
+        popup = false;
+        watchSold(clock.now());
+        return;
+      }
       if (b.dataset.sold === '1') return;
+      // 이 화면에서 이미 확인을 통과한 칸을 다시 고르면 새로 판정하지 않아요 — 풀었다 다시 고른 내 칸에 '이미 선택된 좌석입니다.'가
+      // 뜨지 않게(실제 앱은 내 선택을 풀었다 다시 잡을 뿐이에요 — 12-05 검수 A6-1). 그사이 정말 남이 샀으면 아래 보통 길로 판정해요.
+      if (passed.has(id) && !sim.isSold(s.date, id, info.tapAt)) {
+        picked = id;
+        pickedAt = clock.now();
+        paint();
+        showSheet();
+        return;
+      }
       pending = id;
       extraTaps = 0;
       ctx.bump('tries');
       const wait = chaos.reactionDelay('seat');
-      if (wait > 0) {
-        ctx.lag('tap', wait, 1);
-        await ctx.sleep(wait);
-      }
-      if (extraTaps > 0) {
-        const extra = Math.min(4, extraTaps) * 350; // 광클하면 더 늦어져요
-        ctx.lag('tap', extra, 0);
-        await ctx.sleep(extra);
-      }
+      if (wait > 0) await ctx.sleep(wait);
+      const extra = Math.min(2, extraTaps) * MASH_MS; // 광클하면 조금 더 늦어져요(최대 0.16초)
+      if (extra > 0) await ctx.sleep(extra);
+      // 0.2초 넘게 늦었을 때만 '버튼 늦게 먹힘'(지금 좌석 늦음 0.06~0.13초는 '버퍼링 없이'로 정한 값이라 렉이 아니에요)
+      if (wait + extra >= TAP_LAG_MS) ctx.lag('tap', wait + extra, 1);
       const res = sim.check(s.date, id, info.tapAt, clock.now() - info.tapAt);
       pending = null;
       if (res.ok) {
+        passed.add(id);
         picked = id;
+        pickedAt = clock.now();
         paint();
         showSheet();
         return;
       }
       known.add(id);
+      passed.delete(id);
       if (picked === id) picked = null;
       paint();
       showSheet();
       await soldPopup();
     });
 
-    // ── [좌석선택완료]
+    // ── [좌석선택완료] — 짧은 누름(data-quick) → 서버 확인(짧아요) → 결제
     ctx.tap(next, async (ev, info) => {
-      if (!picked) return ctx.toast('좌석을 선택해 주세요.');
+      if (!picked) return ctx.toast('좌석을 선택해주세요.');
       if (busy || pending) return;
       busy = true;
       const id = picked;
-      const l = ctx.loading('잠시만 기다려 주세요.');
+      // 확인은 0.15~1.5초(12-04 밤 사용자 "결제화면 버퍼링 거의없이"). 0.3초 안이면 덮개를 안 띄워요(번쩍이지 않게) — 덮개가 뜬 확인만 렉으로 적어요.
       const wait = chaos.reactionDelay('confirm');
+      const l = wait >= CONFIRM_COVER_MS ? ctx.loading('잠시만 기다려주세요.') : null;
       await ctx.sleep(wait);
-      l.close();
-      if (wait > 0) ctx.lag('confirm', wait, 1);
+      if (l) {
+        l.close();
+        ctx.lag('confirm', wait, 1);
+      }
       const res = sim.tryGrab(s.date, id, info.tapAt, clock.now() - info.tapAt);
       if (res.ok) {
         s.seats = res.seats;
@@ -332,7 +388,13 @@ export default {
         ctx.go('pay');
         return;
       }
+      if (res.reason === 'timeout') {
+        // 확인 중에 좌석 선택 8분이 끝났어요 — 이선좌 창 없이 그대로(시간 초과 창은 app.js 가 띄워요, 12-05 검수 A6-2)
+        busy = false;
+        return;
+      }
       known.add(id);
+      passed.delete(id);
       picked = null;
       paint();
       showSheet();
@@ -345,7 +407,7 @@ export default {
       if (busy || pending) return;
       busy = true;
       const wait = chaos.reactionDelay('refresh');
-      const l = ctx.loading('잠시만 기다려 주세요.');
+      const l = ctx.loading('잠시만 기다려주세요.');
       await ctx.sleep(wait);
       l.close();
       if (wait > 0) ctx.lag('remap', 0, 1); // 내가 고른 행동이라 로딩 시간은 렉으로 빼지 않아요(횟수만 — '좌석 새로고침')
@@ -360,7 +422,8 @@ export default {
       const body = h(
         'div',
         { class: 'st-body' },
-        h('dl', { class: 'st-list' }, ['vip', 'general', 'wheel'].flatMap((id) => [h('dt', h('i', { class: 'st-dot', 'data-grade': id }), grades[id].label), h('dd', fmt.seats(n[id]))])),
+        // 휠체어석은 앱에서 안 팔아서(별도 예매) 숫자 대신 '별도 예매'(12-05)
+        h('dl', { class: 'st-list' }, ['vip', 'general', 'wheel'].flatMap((id) => [h('dt', h('i', { class: 'st-dot', 'data-grade': id }), grades[id].label), h('dd', id === 'wheel' ? '별도 예매' : fmt.seats(n[id]))])),
       );
       ctx.modal({ title: '잔여좌석', body, actions: [{ label: '확인', value: 'ok', main: true }], closable: true, className: 'st-pop' });
     });
@@ -383,7 +446,7 @@ export default {
       if (busy || pending) return;
       const v = await ctx.modal({
         title: '원하는 좌석이 없다면?',
-        body: '다른 구역을 선택하거나 자동배정을 이용해 주세요.',
+        body: '다른 구역을 선택하거나 자동배정을 이용해주세요.',
         actions: [
           { label: '다른 구역 선택', value: 'zone' },
           { label: '자동배정', value: 'auto', main: true },

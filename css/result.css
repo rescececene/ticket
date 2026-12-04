@@ -378,6 +378,44 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 실패한 판: '실제 예매 시간'(성공한 판의 순위 기준) 대신 작은 '걸린 시간 ○'(전체 시간) 한 줄 — 12-05 검수 */
+.screen-result .rs-took {
+  margin-top: 14px;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-result .rs-took span {
+  white-space: nowrap;
+}
+
+/* 다음엔 이렇게 — 맨 위 결과 아래 한두 줄(이 판 기록의 숫자) */
+.screen-result .rs-advice {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  text-align: left;
+}
+
+.screen-result .rs-advice p {
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: pretty; /* 마지막 줄에 낱말 하나만 남지 않게(안 되는 브라우저는 그냥 넘어가요) */
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-result .rs-advice p + p {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+
 @media (max-width: 374px) {
   .screen-result .rs-total .rs-total-name {
     font-size: 15px;
@@ -654,6 +692,78 @@
 
 .screen-result .rs-btn.is-line:active {
   background: var(--paper-2);
+}
+
+/* 실전 전에 꼭(접는 칸 — 처음엔 접혀 있어요) */
+.screen-result .rs-ready {
+  margin: 4px 12px 0;
+  border-radius: 14px;
+  background: var(--paper);
+}
+
+.screen-result .rs-ready-sum {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 16px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.screen-result .rs-ready-sum::-webkit-details-marker {
+  display: none;
+}
+
+.screen-result .rs-ready-sum::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 2px;
+  border-right: 1.8px solid var(--ink-2);
+  border-bottom: 1.8px solid var(--ink-2);
+  transform: translateY(-3px) rotate(45deg);
+}
+
+.screen-result .rs-ready[open] > .rs-ready-sum::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+
+.screen-result .rs-ready-list {
+  margin: 0;
+  padding: 0 16px 16px;
+  list-style: none;
+}
+
+.screen-result .rs-ready-list li {
+  position: relative;
+  padding-left: 12px;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+
+.screen-result .rs-ready-list li + li {
+  margin-top: 6px;
+}
+
+.screen-result .rs-ready-list li::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 0.7em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 .screen-result .rs-note {

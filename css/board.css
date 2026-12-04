@@ -44,13 +44,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 조각마다 줄이 안 바뀌어요. 구분 점 '·'는 다음 조각 맨 앞에 있어서(board-view.js joinParts) 줄 끝에 점만 남지 않아요 */
 .bd-head-part {
   white-space: nowrap;
 }
 
-/* 맨 위 한 줄의 '전체 ○초' — 실제 예매 시간 오른쪽에 작은 회색 */
-.bd-head-part.is-sub,
-.bd-head-dot.is-sub {
+/* 맨 위 한 줄의 '· 전체 ○초' — 실제 예매 시간 오른쪽에 작은 회색 */
+.bd-head-part.is-sub {
   color: var(--bd-ink-3);
   font-size: 14px;
   font-weight: 600;
@@ -74,6 +74,7 @@
   font-weight: 800;
 }
 
+/* 성공률 줄도 조각마다 줄이 안 바뀌고, 점은 다음 조각 맨 앞이에요 */
 .bd-rate-main,
 .bd-rate-part {
   white-space: nowrap;
@@ -541,8 +542,7 @@
   .bd-head {
     font-size: 17px;
   }
-  .bd-head-part.is-sub,
-  .bd-head-dot.is-sub {
+  .bd-head-part.is-sub {
     font-size: 13px;
   }
   .bd-rate {

@@ -23,6 +23,18 @@ const MAX_RUNS = 30;
 // 12-04 사용자: "기존 기록 다숨기기해줘" — 실전 모드(광클·보장 없음·성공률 식)부터 내 기록을 새로 시작해요(예전 runs-2·best-2 는 지우지 않고 안 읽어요)
 const RUNS_KEY = 'runs-3';
 const BEST_KEY = 'best-3';
+// 12-05 검수: '지금까지 ○번 중 ○번 성공'이 30판에서 멈췄어요(목록은 최근 30판만 둬서) → 난이도별로 따로 세요 { hell: { runs, wins } }.
+// 이 칸이 없던 기기는 처음 저장할 때 목록에서 세고 시작해요.
+const TALLY_KEY = 'tally-3';
+
+/** { runs, wins } 모양이 맞으면 정수로, 아니면 null. */
+function tallyOk(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const runs = Number(v.runs);
+  const wins = Number(v.wins);
+  if (!Number.isInteger(runs) || !Number.isInteger(wins) || runs < 0 || wins < 0 || wins > runs) return null;
+  return { runs, wins };
+}
 
 function readRaw(key) {
   try {
@@ -113,6 +125,12 @@ export function isBetter(a, b) {
   return ta.work < tb.work;
 }
 
+/** 판 목록에서 세기 → { runs, wins }. diff 를 주면 그 난이도만. */
+function countRuns(list, diff = null) {
+  const rs = (Array.isArray(list) ? list : []).filter((r) => r && typeof r === 'object' && (!diff || r.diff === diff));
+  return { runs: rs.length, wins: rs.filter((r) => r.ok).length };
+}
+
 /** 같은 판인가(저장 시각 · 난이도 · 전체 시간이 같으면). */
 const sameRun = (a, b) => !!a && !!b && typeof a === 'object' && typeof b === 'object' && a.at === b.at && a.diff === b.diff && a.totalMs === b.totalMs;
 
@@ -173,8 +191,14 @@ export const store = {
   saveRun(run) {
     const prev = store.best(run.diff); // 저장 전, 지금 기준으로 다시 고른 최고 기록
     const runs = store.runs();
+    // 지금까지 센 판 수(30판 목록 밖까지) — 칸이 없거나 깨졌으면 저장 전 목록에서 세고 이어 가요
+    const counts = store.get(TALLY_KEY, {});
+    const tallyAll = counts && typeof counts === 'object' && !Array.isArray(counts) ? counts : {};
+    const before = tallyOk(tallyAll[run.diff]) || countRuns(runs, run.diff);
     runs.unshift(run);
     store.set(RUNS_KEY, runs.slice(0, MAX_RUNS));
+    tallyAll[run.diff] = { runs: before.runs + 1, wins: before.wins + (run.ok ? 1 : 0) };
+    store.set(TALLY_KEY, tallyAll);
     const isBest = isBetter(run, prev);
     const top = isBest ? run : prev;
     const all = store.get(BEST_KEY, {});
@@ -217,10 +241,25 @@ export const store = {
     return runTimes(run);
   },
 
-  /** 지금까지 몇 판 했고 몇 판 성공했나(이 기기, 최근 30판 안에서). diff 를 주면 그 난이도만. → { runs, wins } */
+  /** 지금까지 몇 판 했고 몇 판 성공했나(이 기기). diff 를 주면 그 난이도만. → { runs, wins }
+   *  따로 세는 칸(tally-3)이 있으면 그 값(30판 넘어도 계속 늘어요), 없으면 예전처럼 최근 30판 목록에서 세요. */
   tally(diff = null) {
-    const list = store.runs(diff).filter((r) => r && typeof r === 'object');
-    return { runs: list.length, wins: list.filter((r) => r.ok).length };
+    const fromList = countRuns(store.runs(), diff);
+    const counts = store.get(TALLY_KEY, null);
+    if (!counts || typeof counts !== 'object' || Array.isArray(counts)) return fromList;
+    let runs = 0;
+    let wins = 0;
+    let any = false;
+    for (const [d, v] of Object.entries(counts)) {
+      if (diff && d !== diff) continue;
+      const t = tallyOk(v);
+      if (!t) continue;
+      runs += t.runs;
+      wins += t.wins;
+      any = true;
+    }
+    // 목록보다 적게 셀 수는 없어요(다른 창에서 같이 저장했을 때 등)
+    return any ? { runs: Math.max(runs, fromList.runs), wins: Math.max(wins, fromList.wins) } : fromList;
   },
 
   /** 성공한 판 가운데 가장 좋은 자리를 잡은 판(score(run) 이 큰 것) | null. score: run → 0~1 숫자(결과 화면이 넘겨요). */

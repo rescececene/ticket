@@ -9,7 +9,10 @@
 //   그림에 새 글자가 뜰 때마다 ctx.expose('captcha', 답) — 그림이 아직 안 떴으면 null. 맞히면 'zone'. 대소문자는 안 가려요.
 // 기록: ctx.bump('wrong') 틀린 횟수, ctx.bump('refresh') 새로고침 횟수, ctx.bump('listen') 소리 들은 횟수
 //   (걸린 시간은 app.js 가 time.captcha 에 적어요).
-// 렉: 가끔 그림이 늦게 떠요(paint) · [입력완료]는 늦게 먹히고(ctx.tap) 판정도 늦어요(captcha). 잃은 시간은 chaos 가 적어요.
+//   틀릴 때마다 session.log.captcha.wrongs 에 { answer: 정답, typed: 친 글(대문자·빈칸 뺀 것) } — 처음 5개까지(결과 화면 '정답 ○ · 친 글 ○').
+//   그림이 아직 안 떴을 때 낸 거면 answer 는 ''.
+// 렉: 가끔 그림이 늦게 떠요(paint — '터치 안 됨'·접속자 많음 창이 끝난 뒤부터, chaos.whenCalm) · [입력완료]는 늦게 먹히고(ctx.tap)
+//   판정도 늦어요(captcha). 키보드 '완료'(Enter)도 [입력완료]를 누른 것과 같아요(같은 렉 — 12-05 검수 A4-7). 잃은 시간은 chaos 가 적어요.
 
 const LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ'; // 헷갈리는 I·O·Q 는 빼요
 const LEN = 6;
@@ -18,6 +21,7 @@ const IMG = Object.freeze({ x: 15, y: 16, w: 186, h: 62 }); // 틀 안 남색 �
 const LATE_IMAGE = 0.5; // 그림이 늦게 뜰 확률(렉이 켜져 있을 때)
 const INK = Object.freeze(['#ffffff', '#e3f1ff', '#c4e2ff', '#a9d5ff', '#d2f3ff']); // 글자 색(남색 바탕 위 밝은 색)
 const WIDE = 'MW'; // 넓은 글자
+const WRONGS_MAX = 5; // session.log.captcha.wrongs 에 적는 틀린 글 수(처음 5개)
 
 let cleanup = null;
 
@@ -82,12 +86,15 @@ export default {
       msg.textContent = text;
     };
 
-    /** 새 글자를 뽑아 그림을 다시 그려요. delayMs 동안은 빈 틀만 보여요(그림이 늦게 옴). */
-    const fresh = async (delayMs = 0) => {
+    /** 새 글자를 뽑아 그림을 다시 그려요. delayMs 동안은 빈 틀만 보여요(그림이 늦게 옴).
+     *  calm 이면 '터치 안 됨'·접속자 많음 창이 끝난 뒤부터 delayMs 를 세요(두 렉이 겹쳐 두 번 빠지지 않게 — 12-05 검수 A4-6). */
+    const fresh = async (delayMs = 0, calm = false) => {
       const my = ++gen;
       shown = false;
       ctx.expose('captcha', null);
       blank();
+      if (calm) await chaos.whenCalm();
+      if (my !== gen || !ctx.alive()) return;
       if (delayMs > 0) await ctx.sleep(delayMs);
       if (my !== gen) return;
       code = Array.from({ length: LEN }, () => rng.pick(LETTERS)).join('');
@@ -119,6 +126,10 @@ export default {
       }
       judging = false;
       ctx.bump('wrong');
+      // 결과 화면이 '정답 ○ · 친 글 ○'로 보여 줘요(처음 5개까지)
+      const L = ctx.log({});
+      if (!Array.isArray(L.wrongs)) L.wrongs = [];
+      if (L.wrongs.length < WRONGS_MAX) L.wrongs.push({ answer: want || '', typed });
       input.value = '';
       say('입력하신 문자가 일치하지 않습니다.');
       fresh(reloadMs());
@@ -128,7 +139,7 @@ export default {
     ctx.on(input, 'keydown', (e) => {
       if (e.key !== 'Enter' || e.isComposing) return;
       e.preventDefault();
-      submit();
+      ok.click(); // 키보드 '완료'도 [입력완료]를 누른 것과 같아요(같은 렉 있는 누름 — 예전엔 누름 렉을 건너뛰었어요, 12-05 검수 A4-7)
     });
     ctx.on(input, 'input', () => {
       if (msg.textContent) say('');
@@ -172,9 +183,10 @@ export default {
       }
     };
 
-    // 가끔 그림이 늦게 떠요(그동안은 빈 틀). 잃은 시간은 chaos 가 스스로 적어요.
+    // 가끔 그림이 늦게 떠요(그동안은 빈 틀). '터치 안 됨'·접속자 많음 창이 있으면 그게 끝난 뒤부터 세요(날짜 화면처럼).
+    // 잃은 시간은 chaos 가 스스로 적어요.
     const late = chaos.on && rng.chance(LATE_IMAGE) ? Math.max(0, Number(chaos.reactionDelay('paint')) || 0) : 0;
-    fresh(late);
+    fresh(late, late > 0);
   },
   unmount() {
     if (cleanup) cleanup();

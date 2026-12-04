@@ -3,7 +3,10 @@
 //   순위 칸 #board-slot [data-test="board-slot"](순위 파일이 없거나 board.isOn() 이 false 면 hidden — 안은 board-view.js 의 [data-test="board"]), 실패 이유 [data-test="why"](data-kind="timeout" | "soldout" | …),
 //   타임라인 막대 [data-test="timeline"](조각마다 data-key — 'btnLate' 버튼 늦게 열림 · 'react' 내 반응 · 'queue' …),
 //   렉 목록 [data-test="lags"], 잡은 자리 좋은 정도 [data-test="seat-rank"].
-//   ?test=1 이면 그린 결과 이미지 크기를 window.__test.resultImage = { width, height, bytes, rankLine } 로 내놓아요.
+//   맨 위: 성공한 판은 '실제 예매 시간' [data-test="work"] · '전체' [data-test="total"], 실패한 판은 작은 '걸린 시간 ○' [data-test="took"](안에 total),
+//   '다음엔 이렇게' 한두 줄 [data-test="advice"](없으면 칸 없음), 처음 대기 순서 [data-test="queue-first"],
+//   맨 아래 연습 안내 위 접는 칸 '실전 전에 꼭' [data-test="ready"](details — 처음엔 접힘).
+//   ?test=1 이면 그린 결과 이미지 크기를 window.__test.resultImage = { width, height, bytes, rankLine, png(data: 주소) } 로 내놓아요.
 // 읽을 것: session.outcome { ok, reason('timeout' | 'soldout' | 글), totalMs }, session.saved { isBest, best, prev }(이미 저장됨),
 //   session.openInfo { btnLateMs, reactMs, netMs }(open.js), session.log / time / trail / loads(타임라인),
 //   session.lags(렉 종류별 { ms, n } — 이름은 ctx.chaos.labels), session.seats.
@@ -12,9 +15,18 @@
 //   공유 단추는 하나 — board.copyResultImage(복사가 안 되는 브라우저면 그 함수가 저장해 줘요). board.js 가 없으면 예전처럼 저장.
 //   순위(전체 등수)를 받으면 결과 이미지를 다시 그려 '전체 ○명 중 ○등' 한 줄을 넣어요(11-28 오늘 순위 없앰).
 
-import { shownRank } from '../sim.js';
-import { summarize, drawCard, canvasBlob, saveCard, cardName, dur, lagValue, LOAD, runSeatScore, phaseInfo, legendRows, boardLine, timeOf, bestParts } from '../resultcard.js';
+import { summarize, drawCard, canvasBlob, saveCard, cardName, dur, lagValue, LOAD, runSeatScore, phaseInfo, legendRows, boardLine, timeOf, bestParts, seatPctText, lagShownMs, adviceLines } from '../resultcard.js';
 import { runTimes } from '../store.js';
+
+// 실전 전에 꼭(12-05 검수: 실전 준비를 알려 주는 곳이 없었어요). 회사 · 팬클럽 · 멤버십 · 공연 이름은 안 써요(위장 규칙).
+const READY_TIPS = Object.freeze([
+  '앱을 최신 버전으로 업데이트하고, 로그인이 돼 있는지 미리 확인해요.',
+  '결제 카드를 미리 등록하고, 결제 비밀번호나 생체 인증을 한 번 해 봐요.',
+  '계정 하나에 기기는 한 대만 써요.',
+  '선예매는 인증을 미리 끝내 둬요.',
+  '정각은 정확한 시계에 맞추고, 몇 분 전에 미리 접속해 둬요.',
+  '대기 중에는 새로고침이나 뒤로 가기를 하지 않아요.',
+]);
 
 // ── 순위 파일(한 번만 불러요) ──
 let boardLoad = null;
@@ -45,12 +57,16 @@ const hasRank = (data) => !!(data && data.all && data.all.rank != null && Number
 
 export default {
   mount(el, ctx) {
-    const { h, svg, hall, fmt, diffs } = ctx;
+    const { h, svg, hall, fmt } = ctx;
     const s = ctx.session;
-    const sum = summarize(s, { labels: ctx.chaos.labels, store: ctx.store });
-    const diffLabel = (diffs[s.diff] && diffs[s.diff].label) || '';
+    // 들어갔을 때(날짜 화면) 예매율은 sim 이 지난 시각으로 다시 셀 수 있어요(이미 팔린 자리는 다시 안 풀려요) → '다음엔 이렇게'
+    const soldShare = ctx.sim && typeof ctx.sim.soldShare === 'function' ? (t) => ctx.sim.soldShare(t) : null;
+    const sum = summarize(s, { labels: ctx.chaos.labels, store: ctx.store, soldShare });
+    // 12-05 사용자 "통일": 화면에는 '지옥' 이름을 안 써요(난이도는 '실전 모드' 하나뿐) — 결과 '가장 빠른 성공' · 이미지 '최고 기록'
+    const diffLabel = '';
 
     // ── 걸린 시간: 실제 예매 시간(전체 − 렉)을 크게, 전체 시간은 오른쪽에 작게. 순위 서버 답이 오면 그 숫자로 바꿔요 ──
+    // 실패한 판은 '실제 예매 시간'(성공한 판의 순위 기준)을 크게 안 보여요 — 작게 '걸린 시간 ○'(전체 시간)만(12-05 검수)
     const t0 = timeOf(sum);
     const workEl = h('b', { 'data-test': 'work' }, dur(t0.work));
     const totalEl = h('span', { 'data-test': 'total' }, dur(t0.total));
@@ -59,6 +75,18 @@ export default {
       workEl.textContent = dur(t.work);
       totalEl.textContent = dur(t.total);
     };
+    const timeBox = sum.ok
+      ? h(
+          'div',
+          { class: 'rs-total' },
+          h('span', { class: 'rs-total-name' }, '실제 예매 시간'),
+          h('span', { class: 'rs-total-val' }, workEl, h('span', { class: 'rs-total-all' }, '전체 ', totalEl)),
+        )
+      : h('p', { class: 'rs-took', 'data-test': 'took' }, '걸린 시간 ', totalEl);
+
+    // ── 다음엔 이렇게: 이 판 기록의 숫자로 한두 줄(매진 · 8분 초과 · 성공 · 보안문자 오답) ──
+    const advice = adviceLines(sum);
+    const adviceBox = advice.length ? h('div', { class: 'rs-advice', 'data-test': 'advice' }, advice.map((t) => h('p', t))) : null;
 
     // ── 맨 위: 성공·실패 ──
     const head = h(
@@ -71,12 +99,8 @@ export default {
             h('p', { class: 'rs-why', 'data-test': 'why', 'data-kind': sum.reasonKind || 'other' }, sum.why || '좌석을 잡지 못했어요'),
             sum.lastPhase ? h('p', { class: 'rs-sub' }, `${sum.lastPhase.label} 단계까지 갔어요`) : null,
           ],
-      h(
-        'div',
-        { class: 'rs-total' },
-        h('span', { class: 'rs-total-name' }, '실제 예매 시간'),
-        h('span', { class: 'rs-total-val' }, workEl, h('span', { class: 'rs-total-all' }, '전체 ', totalEl)),
-      ),
+      timeBox,
+      adviceBox,
     );
 
     // ── 잡은 자리 좋은 정도(미니 배치도) ──
@@ -103,7 +127,8 @@ export default {
             'div',
             { class: 'rs-place-text' },
             h('p', { class: 'rs-pill' }, r ? r.label : '좌석'),
-            r && !r.wheel ? h('p', { class: 'rs-place-pct' }, '전체 좌석 중 ', h('b', `상위 ${r.topPct}%`)) : null,
+            // '상위 n%'는 50% 이하일 때만 — '상위 83%'는 거의 꼴찌라는 뜻이라 헷갈려요(12-05 검수). 넘으면 이름표('먼 자리')만
+            seatPctText(r) ? h('p', { class: 'rs-place-pct' }, '전체 좌석 중 ', h('b', seatPctText(r))) : null,
             h('p', { class: 'rs-place-zone' }, sum.seat.zone.name),
           ),
           map,
@@ -143,7 +168,8 @@ export default {
       ),
     );
     const facts = [];
-    if (sum.rank != null) facts.push(['처음 대기 순서', `${fmt.num(shownRank(sum.rank))}번째`]); // 보이는 순번(실제의 0.6배)
+    // 처음 대기 순서 = 대기 화면에서 처음 본 숫자(건너뛴 판은 누른 순간 순번의 0.6배) — 순위 서버로 보내는 값과 같아요
+    if (sum.queueShown != null) facts.push(['처음 대기 순서', `${fmt.num(sum.queueShown)}번째`, 'queue-first']);
     facts.push(['보안문자 틀림', `${sum.captchaWrong}번`]);
     facts.push(['좌석 누른 횟수', sum.seatMissed > 0 ? `${sum.seatTries}번 · 놓침 ${sum.seatMissed}번` : `${sum.seatTries}번`]);
     const steps = h(
@@ -152,7 +178,7 @@ export default {
       h('h2', { class: 'rs-h' }, '단계별 시간'),
       bar,
       legend,
-      h('dl', { class: 'rs-kv' }, facts.flatMap(([k, v]) => [h('dt', k), h('dd', v)])),
+      h('dl', { class: 'rs-kv' }, facts.flatMap(([k, v, test]) => [h('dt', k), h('dd', test ? { 'data-test': test } : null, v)])),
     );
 
     // ── 렉 때문에 잃은 시간 ──
@@ -160,7 +186,8 @@ export default {
       ? h(
           'section',
           { class: 'rs-card', 'data-test': 'lags' },
-          h('div', { class: 'rs-h-row' }, h('h2', { class: 'rs-h' }, '렉 때문에 잃은 시간'), sum.lagMs > 0 ? h('b', { class: 'rs-lag-total' }, dur(sum.lagMs)) : null),
+          // 합계 = 줄마다 보이는 숫자(0.1초 단위)의 합 — 줄을 더하면 이 숫자예요(결과 이미지와 같아요)
+          h('div', { class: 'rs-h-row' }, h('h2', { class: 'rs-h' }, '렉 때문에 잃은 시간'), lagShownMs(sum.lags) > 0 ? h('b', { class: 'rs-lag-total', 'data-test': 'lag-total' }, dur(lagShownMs(sum.lags))) : null),
           h('dl', { class: 'rs-kv' }, sum.lags.map((r) => [h('dt', r.label), h('dd', lagValue(r))])),
         )
       : h('section', { class: 'rs-card', 'data-test': 'lags' }, h('h2', { class: 'rs-h' }, '렉 때문에 잃은 시간'), h('p', { class: 'rs-muted' }, '이번 판은 렉이 없었어요.'));
@@ -191,7 +218,7 @@ export default {
       h(
         'dl',
         { class: 'rs-kv' },
-        h('dt', `${diffLabel} 가장 빠른 성공`),
+        h('dt', diffLabel ? `${diffLabel} 가장 빠른 성공` : '가장 빠른 성공'),
         bestDd,
         bestSeat && bestSeat.seatLabels && bestSeat.seatLabels[0] ? [h('dt', '가장 좋은 자리'), h('dd', bestSeat.seatLabels[0])] : null,
         sum.tally && sum.tally.runs > 0 ? [h('dt', '지금까지'), h('dd', `${sum.tally.runs}번 중 ${sum.tally.wins}번 성공`)] : null,
@@ -203,8 +230,15 @@ export default {
     const again = h('button', { type: 'button', class: 'rs-btn', 'data-test': 'again' }, '다시 하기');
     const share = h('button', { type: 'button', class: 'rs-btn is-line', 'data-test': 'copy-image' });
     const note = h('p', { class: 'rs-note' }, ctx.notes.practice);
+    // 실전 전에 꼭 — 처음엔 접혀 있어요(누르면 펼쳐져요)
+    const ready = h(
+      'details',
+      { class: 'rs-ready', 'data-test': 'ready' },
+      h('summary', { class: 'rs-ready-sum' }, '실전 전에 꼭'),
+      h('ul', { class: 'rs-ready-list' }, READY_TIPS.map((t) => h('li', t))),
+    );
 
-    el.append(head, ...(seatBox ? [seatBox] : []), slot, steps, lagBox, mine, h('div', { class: 'rs-actions' }, again, share), note);
+    el.append(head, ...(seatBox ? [seatBox] : []), slot, steps, lagBox, mine, h('div', { class: 'rs-actions' }, again, share), ready, note);
 
     let board = null; // board.js — 불러오면 채워요
     const setShareLabel = (mode) => {
@@ -220,7 +254,8 @@ export default {
       if (blob) return blob;
       const canvas = drawCard(sum, { diffLabel });
       blob = canvasBlob(canvas);
-      ctx.expose('resultImage', { width: canvas.width, height: canvas.height, bytes: blob.size, rankLine: boardLine(sum) });
+      // 시험(?test=1)이면 그림도 내놓아요(시험이 파일로 저장해 눈으로 봐요)
+      ctx.expose('resultImage', { width: canvas.width, height: canvas.height, bytes: blob.size, rankLine: boardLine(sum), png: ctx.test ? canvas.toDataURL('image/png') : null });
       return blob;
     };
     const renderSoon = () =>
