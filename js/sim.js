@@ -81,12 +81,12 @@ export const PARAMS = Object.freeze({
   practice: Object.freeze({ users: 3000, drainPerSec: 40, stallChance: 0.08, buyRate: 0.55, pickNoise: 0.06, wantPow: 1.3, rushBase: 0.35, rushGain: 1.0, rushFocus: 0.03, resellMin: 2.5, resellSpan: 8, releaseShare: 0.03, waveShare: 0.02, grabRisk: 0.15, holdSec: 480, pushBack: 0.25, shopMin: 8, shopScale: 7 }),
   real: Object.freeze({ users: 40000, drainPerSec: 100, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.035, wantPow: 1.6, rushBase: 0.25, rushGain: 1.3, rushFocus: 0.07, resellMin: 1.5, resellSpan: 10, releaseShare: 0.07, waveShare: 0.05, grabRisk: 0.6, holdSec: 480, pushBack: 0.5, shopMin: 10, shopScale: 9 }),
   // 12-04 사용자 목표에 맞춘 지옥(tests/calibrate.mjs 로 보정 — '보통 사람': 들어간 뒤 좌석까지 30~50초, 버튼 늦게 켜짐 렉 포함).
-  //   "대부분 0.02초 안에들어올거야" → 정각 직후 몰림(pressCurve: 0.01초 25% · 0.02초 34% · 0.05초 61% · 0.1초 80% …, 대기 5만 명 중)
+  //   "0.3초이하로안되는데" → 시간 칸 10배(사람 반응·먹통 렉 때문에 0.01초대는 아무도 못 닿음): 몰림 곡선 pressCurve 0.1초 25% · 0.2초 34% · 0.5초 61% · 1초 80% …(대기 5만 명 중)
   //   "이선좌 너무 높은데 30%정도로" + 성공률 그대로 + "0.01초여도 최대 VIP 10%·일반석 15%" → 한 판에 한 번 뽑기(winGate):
-  //   반응 0.01초 VIP 10%·일반 15% / 0.02초 6%·12% / 0.05초 2%·7% / 0.1초 0%·3% / 0.2초 0%·1% — 자격 없는 등급은 들어가면 매진으로 보여요.
-  //   자격이 있으면 빈자리를 누를 때 85% 로 잡혀요 → 이선좌 약 32%(늦게 그려지는 지도에서 이미 팔린 자리 포함).
+  //   반응 0.1초 VIP 10%·일반 15%(최대) / 0.2초 6%·12% / 0.5초 2%·7% / 1초 0%·3% / 2초 이상 0%·1% 이하 — 자격 없는 등급은 들어가면 매진으로 보여요.
+  //   자격이 있으면 빈자리를 누를 때 68% 로 잡혀요 → 이선좌 약 33%(늦게 그려지는 지도에서 이미 팔린 자리 포함).
   //   줄 선 사람 중 사 가는 사람 20%(허수 대기자), VIP 노리는 사람 25%, 고르는 시간 12초 + 감마(2, 40) — 3일 매진 약 4분 15초(절반 2분 40초).
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.25, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0.004, waveShare: 0.01, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, pressCurve: [[0.005, 0.1192], [0.01, 0.251], [0.015, 0.2599], [0.02, 0.3357], [0.03, 0.5238], [0.05, 0.6098], [0.1, 0.8043], [0.2, 0.8979], [0.5, 0.95], [1, 0.97], [2, 0.985], [5, 0.995], [20, 1]], winGate: { vip: [[0, 10], [0.01, 10], [0.02, 8], [0.05, 2.5], [0.1, 0]], general: [[0, 15], [0.01, 15], [0.02, 12], [0.05, 7], [0.1, 3], [0.2, 1], [0.3, 0.3], [0.5, 0]] }, winTable: { vip: [[0, 85]], general: [[0, 85]] }, winTaps: { vip: 1, general: 1 } }),
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.25, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0.004, waveShare: 0.01, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [0.1, 10], [0.2, 5.5], [0.5, 2.5], [1, 0]], general: [[0, 15], [0.1, 15], [0.2, 12], [0.5, 7], [1, 4.5], [2, 1], [3, 0.3], [5, 0]] }, winTable: { vip: [[0, 68]], general: [[0, 68]] }, winTaps: { vip: 1, general: 1 } }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
