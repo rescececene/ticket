@@ -15,13 +15,13 @@
 //   누르면 → sim.joinQueue → session.ticket → ① 이동 화면 → ② 불러오기 화면(entry.js, 설계서 ★★★ 5번)
 //     → 대기 시간(처음 앞 사람 수 ÷ 초당 빠지는 수)이 3초 이하면 'date', 아니면 'queue'. 렉 기록('unlock'·'stuck')은 chaos 가 적어요.
 //     ①② 렉: chaos.reactionDelay('entryStall')(① 막대 멈칫) · ('entryLoad')(② 더 걸림). ①②에 머문 시간은 순번을 안 바꿔요.
-//   대기 순번용 늦음(설계서 ★★★ 2번) = 내 반응 + min(0.3초, 0.15 × 단추가 늦게 열린 시간) + 통신
+//   대기 순번용 늦음(설계서 ★★★ 9번 ④ · 12-04) = 내 반응 + min(0.3초, 0.15 × max(0, 단추가 늦게 열린 시간 − 0.8초)) + (통신 − 0.04초), 0 아래로 안 감
 //     - 내 반응(reactMs): 서버가 내 단추를 연 때(openedAt) 뒤, 누름이 처리되기 전 마지막 누름까지(12-04 광클 허용 · js/taps.js).
 //       openedAt = 정각 + chaos 'unlock' 지연(unlockAt). 화면이 그보다 늦게 그려졌어도(새로고침·다른 앱에 가 있었음·느린 폰)
 //       unlockAt 이라 그 시간은 내 반응에 들어가요. 먹통('새로고침해야 열림')은 ↻·새로고침으로 푼 순간, 저절로 풀렸으면 그 시각.
 //       unlockAt·openedAt 은 session.log.open 에 적어 두고 새로고침 뒤에도 그대로 써요.
 //     - 단추가 늦게 열린 시간(btnLateMs): 공식 오픈 시각 → 서버가 내 단추를 연 때('새로고침해야 열림'도 여기에 들어가요).
-//       다른 사람들도 비슷하게 겪어서 일부(15%, 많아야 0.3초)만 쳐요.
+//       다른 사람들도 비슷하게 겪어서, 보통(0.8초)보다 더 늦게 열린 만큼의 일부(15%, 많아야 0.3초)만 쳐요(12-04).
 //     - 하얀 화면·로딩·단추가 늦게 먹힌 시간은 누른 뒤의 일이라 넣지 않아요.
 //     - 통신(netMs): 이 폰의 실제 편도(12-04 사용자: "네트워크 지연 이런거 다 고려할수있나" · "lte, wifi 속도"). 오픈 전 카운트다운 동안
 //       순위 서버 /ping 을 5번 재서 가운데 왕복 ÷ 2(js/netprobe.js → session.log.open.netProbeMs, netSource 'probe').
@@ -36,7 +36,7 @@ import { runEntryTransition, entryDurations, clearEntry } from './entry.js';
 import { mountWaitSheet } from './waitsheet.js';
 import { createTapLog } from '../taps.js';
 import { makeAgree } from './agree.js';
-import { probeNet, pingUrl } from '../netprobe.js';
+import { probeNet, pingUrl, readNetCache, writeNetCache } from '../netprobe.js';
 
 // ── 보라 수채 그림 ────────────────────────────────────────────
 let artNo = 0;
@@ -231,10 +231,16 @@ export default {
     // session.log.open.netProbeMs 에 적어 두고, 새로고침해도 이미 잰 값이 있으면 다시 안 재요. 누른 뒤에 끝나면 안 써요.
     if (!Number.isFinite(L.netProbeMs)) {
       const pingAt = pingUrl(location);
-      if (pingAt) {
+      // 12-04: 10분 안에 이 탭에서 잰 값이 있으면 다시 안 재요(순위 서버 요청 아끼기 — js/netprobe.js readNetCache)
+      const cached = pingAt ? readNetCache() : null;
+      if (cached != null) {
+        L.netProbeMs = cached;
+      } else if (pingAt) {
         probeNet({ url: pingAt, signal: ctx.signal })
           .then((ms) => {
-            if (ms == null || pressed || !ctx.alive()) return;
+            if (ms == null) return;
+            writeNetCache(ms);
+            if (pressed || !ctx.alive()) return;
             L.netProbeMs = ms;
             ctx.save(); // 새로고침해도 이어지게 바로 적어요
           })
@@ -440,7 +446,7 @@ export default {
       const firedAt = Number.isFinite(info.firedAt) ? info.firedAt : clock.now();
       const last = taps.counted(openedAt, Math.max(firedAt, info.tapAt));
       const tapAt = last ? last.at : info.tapAt;
-      // 대기 순번용 늦음 = 내 반응 + min(0.3초, 0.15 × 단추가 늦게 열린 시간) + 통신(위 설명)
+      // 대기 순번용 늦음 = 내 반응 + 늦게 열린 몫(0.8초 넘는 만큼의 15%, 많아야 0.3초) + (통신 − 보통 0.04초)(위 설명)
       const reactMs = Math.round(Math.max(0, tapAt - openedAt));
       const btnLateMs = Math.round(Math.max(0, openedAt - s.openAt));
       // 통신: 오픈 전에 잰 이 폰의 실제 편도(js/netprobe.js), 못 쟀으면 예전처럼 0~0.1초 무작위.

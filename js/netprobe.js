@@ -3,7 +3,7 @@
 // 대기 순번용 늦음의 '통신'(편도 = 왕복 ÷ 2)으로 써요 — js/screens/open.js.
 //
 // 쓰는 법
-//   probeNet({ url, count = 5, timeoutMs = 1500, fetchImpl = fetch, now = () => performance.now(), signal })
+//   probeNet({ url, count = 3, timeoutMs = 1500, fetchImpl = fetch, now = () => performance.now(), signal })
 //     → Promise<편도 ms | null>. 예외를 던지지 않아요.
 //     한 번씩 차례로 불러요(주소 끝에 t=0,1,2… 를 붙여 캐시를 피해요). timeoutMs(실제 ms) 안에 답이 없으면 끊고 실패로 쳐요.
 //     답이 오기만 하면(404 같은 상태여도) 왕복은 잰 거예요(서버는 204 를 줘요). CORS 로 막히거나 통신 오류면 실패예요.
@@ -15,6 +15,10 @@
 //     늦게 불러오는 큰 모듈이라 공연 상세가 끌어오지 않게 규칙만 여기 작게 따로 뒀어요. 한쪽을 바꾸면 다른 쪽도 같이 바꿔요
 //     (tests/netprobe.test.mjs 가 둘을 견줘요). 로컬 미리보기는 ?api= 가 없으면 '' 라서 바깥 요청이 없어요.
 //
+//   readNetCache(storage, nowMs) / writeNetCache(ms, storage, nowMs)
+//     잰 값을 이 탭(sessionStorage 'tp-net')에 10분(NET_CACHE_MS) 동안 두고 다시 써요 — 연달아 여러 판 하면 처음 한 번만 재요.
+//     (12-04 사용자: "db사용률 개선했잖아 지금어때?" → 순위 서버 요청 수를 아끼려고 3번만 재고 10분 재사용.) 저장소가 안 되면 그냥 다시 재요.
+//
 // 지키는 것: 쿠키·보낸 페이지 주소(referrer)는 보내지 않아요(board.js 와 같아요).
 
 const DEFAULT_API = 'https://ticket-board.get943.workers.dev'; // board.js 의 DEFAULT_API 와 같아요
@@ -22,6 +26,34 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 const PING_PATH = '/ping';
 const MAX_ONE_WAY_MS = 600; // 편도 최대(아주 느린 통신도 여기까지만 쳐요)
 const DEFAULT_TIMEOUT_MS = 1500;
+const DEFAULT_COUNT = 3; // 12-04: 5 → 3(서버 요청 아끼기)
+export const NET_CACHE_MS = 10 * 60 * 1000; // 잰 값을 다시 쓰는 시간(10분)
+const NET_CACHE_KEY = 'tp-net';
+
+/** 10분 안에 잰 값이 있으면 그 편도(ms), 없거나 이상하면 null. 예외를 던지지 않아요. */
+export function readNetCache(storage = typeof sessionStorage !== 'undefined' ? sessionStorage : null, nowMs = Date.now()) {
+  try {
+    const raw = storage && storage.getItem(NET_CACHE_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw);
+    const ms = Number(v && v.ms);
+    const at = Number(v && v.at);
+    if (!Number.isFinite(ms) || ms < 0 || ms > MAX_ONE_WAY_MS || !Number.isFinite(at)) return null;
+    if (nowMs - at < 0 || nowMs - at > NET_CACHE_MS) return null;
+    return Math.round(ms);
+  } catch {
+    return null;
+  }
+}
+
+/** 잰 편도(ms)를 적어 둬요(10분 재사용). 저장소가 안 돼도 조용히 넘어가요. */
+export function writeNetCache(ms, storage = typeof sessionStorage !== 'undefined' ? sessionStorage : null, nowMs = Date.now()) {
+  try {
+    if (storage && Number.isFinite(ms)) storage.setItem(NET_CACHE_KEY, JSON.stringify({ ms: Math.round(ms), at: nowMs }));
+  } catch {
+    /* 저장이 안 돼도 괜찮아요 — 다음 판에 다시 재요 */
+  }
+}
 
 // ── 잴 주소(board.js 와 같은 규칙) ─────────────────────────────
 const isLocal = (loc) => LOCAL_HOSTS.has(String((loc && loc.hostname) || '').toLowerCase());
@@ -138,7 +170,7 @@ async function once(target, timeoutMs, fetchImpl, now, signal) {
 }
 
 /** 이 폰의 통신 편도(ms) 재기. 맨 위 설명을 봐요. → Promise<0~600 정수 | null> */
-export async function probeNet({ url, count = 5, timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fetch, now = () => performance.now(), signal = null } = {}) {
+export async function probeNet({ url, count = DEFAULT_COUNT, timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fetch, now = () => performance.now(), signal = null } = {}) {
   try {
     if (typeof url !== 'string' || !url || typeof fetchImpl !== 'function' || typeof now !== 'function') return null;
     const n = Math.max(0, Math.floor(Number(count) || 0));
