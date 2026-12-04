@@ -111,6 +111,13 @@ export const PARAMS = Object.freeze({
 export const DATE_WEIGHT = Object.freeze({ '0219': 0.37, '0220': 0.26, '0221': 0.37 });
 
 const DATE_IDS = SHOW.dates.map((d) => d.id);
+/** 들어갈 때 날짜마다 남는 자리 몫(세 날짜 평균 1) — 덜 인기 있는 날(DATE_WEIGHT 가 작은 날)이 조금 더 남아요(19·21일 0.93 · 20일 1.15).
+ *  12-05 검수: "세 날짜 남은 자리가 늘 똑같고, 같은 반응이면 판마다 숫자도 같아요" → 여기에 판마다 ±10% 를 더 섞어요(retime). */
+const DATE_LEFT = (() => {
+  const inv = DATE_IDS.map((d) => 1 / (DATE_WEIGHT[d] ?? 1 / 3));
+  const m = inv.reduce((a, b) => a + b, 0) / inv.length;
+  return Object.fromEntries(DATE_IDS.map((d, k) => [d, 1 + 0.6 * (inv[k] / m - 1)]));
+})();
 const N = SEATS.length;
 /** 좌석마다 VIP 구역인가(1) 아닌가(0). */
 const IS_VIP = Uint8Array.from(SEATS, (s) => (zoneById(s.zone).grade === 'vip' ? 1 : 0));
@@ -304,9 +311,14 @@ function buildSales(r) {
     if (LG) {
       const rl = r.fork(`lone:${d}`);
       for (const z of ZONES) {
-        const k = Math.min(Math.floor(z.count / 3), LG[0] + Math.floor(rl.next() * (LG[1] - LG[0] + 1)));
+        // 명당 구역(구역 가운데 시야 0.9 이상 — 맨 앞 F1·F2)엔 외톨이 자리가 없어요. 다른 구역은 그 구역 안에서 시야가 나쁜 쪽 40% 에서만 골라요
+        // (12-05 검수: "붙는 판에서 맨 앞 VIP 빈자리가 들어간 뒤 2~3분이나 남아 있어요")
+        const byWant = Array.from({ length: z.count }, (_, k) => z.first + k).sort((a, b) => SEATS[a].want - SEATS[b].want);
+        if (SEATS[byWant[Math.floor((byWant.length - 1) / 2)]].want >= (P.world.primeWant ?? 0.9)) continue;
+        const pool = byWant.slice(0, Math.max(1, Math.ceil(byWant.length * 0.4)));
+        const k = Math.min(Math.floor(z.count / 3), pool.length, LG[0] + Math.floor(rl.next() * (LG[1] - LG[0] + 1)));
         for (let n = 0; n < k; ) {
-          const i = z.first + Math.floor(rl.next() * z.count);
+          const i = pool[Math.floor(rl.next() * pool.length)];
           if (lone[i]) continue;
           lone[i] = 1;
           loneKey[i] = rl.next();
@@ -524,6 +536,8 @@ function retime(t0, e) {
   for (const d of DATE_IDS) {
     const b = book[d];
     let genLast = -Infinity; // 그 날짜 일반석(휠체어석 포함)이 다 팔리는 시각 — VIP 는 이보다 먼저 다 팔려요
+    // 날짜 인기 몫 × 판마다 ±10%(두 등급이 같이 써서 VIP 몫이 일반석 몫을 넘지 않아요) — 세 날짜 · 여러 판 평균은 확률 그대로예요
+    const share = (DATE_LEFT[d] ?? 1) * (0.9 + 0.2 * createRng(`${seed}:keep:${k}:${d}`).next());
     for (const g of ['gen', 'vip']) {
       const key = g === 'vip' ? 'vip' : 'general';
       const seq = sellOrder[d][g];
@@ -531,7 +545,7 @@ function retime(t0, e) {
       const un = []; // 아직 안 팔린 자리(팔리는 순서대로)
       for (let x = 0; x < seq.length; x++) if (!(b.first[seq[x]] <= t0)) un.push(seq[x]);
       const rho = clamp01(lerpTable(P.winGate[key], myReact / 1000) / 100);
-      const keep = Math.min(un.length, Math.round(rho * seq.length)); // 내가 들어갈 때 남아 있을 자리 수
+      const keep = Math.min(un.length, Math.round(rho * share * seq.length)); // 내가 들어갈 때 남아 있을 자리 수(세 날짜 평균 = 확률)
       const m = un.length - keep;
       // 아직 하나도 안 팔렸으면(오픈 직후) 처음 몇 초는 아무도 못 사요
       const start = t0 + (un.length === seq.length ? Math.min(Wd.startMs ?? 3000, 0.15 * (enter - t0)) : 0);
@@ -1060,7 +1074,7 @@ export const sim = {
   /** 좌석 확보([좌석선택완료] 판정). 1인 1매라 좌석 하나만 잡아요(배열을 주면 첫 칸만 봐요).
    *  성공하면 전에 잡은 자리는 놓고 이 자리만 내 것(sim.held).
    *  → { ok: true, reason: 'ok', seats: [id], seatId, holdUntil }
-   *    { ok: false, reason: 'sold'|'taken'|'none', lost: [id], reasons: { id: 이유 } } */
+   *    { ok: false, reason: 'sold'|'taken'|'none'|'timeout'(좌석 선택 8분이 끝난 뒤 결정됨), lost: [id], reasons: { id: 이유 } } */
   tryGrab(dateId, seatIds, tapAt, lagMs = 0) {
     need();
     const id = Array.isArray(seatIds) ? seatIds[0] : seatIds;
@@ -1070,6 +1084,8 @@ export const sim = {
     if (i < 0 || !book[dateId]) return { ok: false, reason: 'none', lost: [id], reasons: { [id]: 'none' } };
     const k = heldIndex(dateId, id);
     if (k >= 0) return { ok: true, reason: 'mine', seats: [id], seatId: id, holdUntil: held[k].holdUntil };
+    // 좌석 선택 제한(8분)이 끝난 뒤 결정되면 못 잡아요(12-05 검수: 확인 중에 마감이 지나도 잡혀 결제 화면이 시간 초과 창 뒤에 떴어요)
+    if (deadline != null && decideAt >= deadline) return { ok: false, reason: 'timeout', lost: [id], reasons: { [id]: 'timeout' } };
     const r = judge(dateId, i, tapAt, lag, 'grab');
     if (!r.ok) return { ok: false, reason: r.reason, lost: [id], reasons: { [id]: r.reason } };
     return hold(dateId, id, decideAt);
@@ -1083,6 +1099,7 @@ export const sim = {
     const b = book[dateId];
     const decideAt = tapAt + Math.max(0, Number(lagMs) || 0);
     if (!b) return { ok: false, reason: 'none', lost: [], reasons: {} };
+    if (deadline != null && decideAt >= deadline) return { ok: false, reason: 'timeout', lost: [], reasons: {} };
     let best = -1;
     let bestKey = -Infinity;
     for (const zid of ids) {
