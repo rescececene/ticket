@@ -7,6 +7,7 @@
 
 import { bloom, posterTitle } from './open.js';
 import { bestParts } from '../resultcard.js';
+import { isPhoneLike } from '../device.js';
 
 function dots(ymd) {
   return String(ymd || '').replace(/-/g, '.');
@@ -41,6 +42,8 @@ function startBoardRun() {
     .catch(() => {});
 }
 
+const PC_TEXT = ['PC에서는 예매할 수 없습니다.', '모바일에서 이용해 주세요.'].join(String.fromCharCode(10));
+
 export default {
   mount(el, ctx) {
     const { h, svg, show, store } = ctx;
@@ -57,7 +60,8 @@ export default {
       ? h('b', { class: 'num', 'data-test': 'best' }, h('span', { class: 'hm-best-work' }, bp.work), ' ', h('span', { class: 'hm-best-all' }, bp.total))
       : h('b', { class: 'hm-none', 'data-test': 'best' }, '아직 없어요');
     const bestSeat = best && Array.isArray(best.seatLabels) && best.seatLabels[0] ? h('p', { class: 'hm-best-seat' }, best.seatLabels[0]) : null;
-    const start = h('button', { type: 'button', class: 'btn purple hm-start', 'data-test': 'start' }, '연습 시작');
+    // 12-04 사용자: "버튼이름 연습시작 을 실전 모드 시작 이라고 바꾸자"
+    const start = h('button', { type: 'button', class: 'btn purple hm-start', 'data-test': 'start' }, '실전 모드 시작');
 
     el.append(
       h('div', { class: 'hm-hero' }, bloom(svg, { shade: 'bottom' }), posterTitle(h, show)),
@@ -83,6 +87,12 @@ export default {
     let started = false;
     ctx.on(start, 'click', () => {
       if (started) return;
+      // PC 예매 불가(12-04 사용자: "pc일때는 예매불가라고 팝업" · "실제로도 예매 시작 작업안되고") — 실제 예매는 모바일 앱에서만 돼요.
+      // 카운트다운·순위 서버 시작 기록 없이 창만 띄워요. 처음 화면·순위표 보기는 PC 도 돼요.
+      if (!isPhoneLike()) {
+        ctx.alert(PC_TEXT, { title: '예매 불가' });
+        return;
+      }
       started = true;
       startBoardRun(); // 순위표에 시작 알리기(기다리지 않아요)
       ctx.begin(); // 지옥 · 1장 · 누른 때부터 10초 뒤 오픈(고정, 주소 ?diff= 는 app.js 가 봐요)
