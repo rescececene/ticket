@@ -106,6 +106,7 @@ export function pingUrl(loc) {
 
 // ── 재기 ─────────────────────────────────────────────────────
 const GAVE_UP = Symbol('gave-up');
+const TIMED_OUT = Symbol('timed out'); // 시간 초과(신호로 끊긴 것과 구별)
 
 function median(list) {
   const a = list.slice().sort((x, y) => x - y);
@@ -126,6 +127,7 @@ async function once(target, timeoutMs, fetchImpl, now, signal) {
   let timer = 0;
   let unlisten = null;
   // 시간 초과(또는 화면이 내려감)면 요청을 끊고 실패로 쳐요. 끊어도 안 멈추는 요청이 있어도 기다리지 않아요.
+  let timedOut = false;
   const giveUp = new Promise((resolve) => {
     const quit = () => {
       try {
@@ -135,7 +137,10 @@ async function once(target, timeoutMs, fetchImpl, now, signal) {
       }
       resolve(GAVE_UP);
     };
-    timer = setTimeout(quit, timeoutMs);
+    timer = setTimeout(() => {
+      timedOut = true;
+      quit();
+    }, timeoutMs);
     if (signal && typeof signal.addEventListener === 'function') {
       signal.addEventListener('abort', quit, { once: true });
       unlisten = () => signal.removeEventListener('abort', quit);
@@ -151,7 +156,7 @@ async function once(target, timeoutMs, fetchImpl, now, signal) {
     }
     req.catch(() => {}); // 끊은 뒤 늦게 온 거절이 '처리 안 된 거절'이 되지 않게
     const res = await Promise.race([req, giveUp]);
-    if (res === GAVE_UP) return null;
+    if (res === GAVE_UP) return timedOut ? TIMED_OUT : null;
     const rtt = now() - t0;
     try {
       // 본문은 안 읽어요(204 는 본문이 없어요). 다른 답이면 본문을 버려 연결을 바로 돌려줘요.
@@ -176,13 +181,18 @@ export async function probeNet({ url, count = DEFAULT_COUNT, timeoutMs = DEFAULT
     const n = Math.max(0, Math.floor(Number(count) || 0));
     const wait = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0 ? Number(timeoutMs) : DEFAULT_TIMEOUT_MS;
     const rtts = [];
+    let timeouts = 0;
     for (let i = 0; i < n; i++) {
       if (signal && signal.aborted) break;
       const target = `${url}${url.includes('?') ? '&' : '?'}t=${i}`;
       const rtt = await once(target, wait, fetchImpl, now, signal);
-      if (rtt != null) rtts.push(rtt);
+      if (rtt === TIMED_OUT) timeouts++;
+      else if (rtt != null) rtts.push(rtt);
     }
-    if (!rtts.length) return null;
+    // 12-04 검토: 전부 시간 초과면 '아주 느림'(못 잰 걸로 치면 무작위가 돼서 오히려 유리해져요)
+    if (!rtts.length && timeouts > 0 && timeouts === n && !(signal && signal.aborted)) return MAX_ONE_WAY_MS;
+    // 한 번만 성공한 값은 안 믿어요(첫 요청은 연결 맺느라 느려서 부풀어요) — 두 번 이상이어야 써요
+    if (rtts.length < Math.min(2, n)) return null;
     return Math.min(MAX_ONE_WAY_MS, Math.max(0, Math.round(median(rtts) / 2)));
   } catch {
     return null;

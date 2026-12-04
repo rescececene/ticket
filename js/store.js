@@ -20,8 +20,9 @@ const PREFIX = 'tp-ticket:';
 const memory = new Map();
 const MAX_RUNS = 30;
 // 새 버전(11-27 좋은 좌석·연타 막기 패치)부터 내 기록을 새로 시작해요 — 예전 버전 기록은 안 읽어요(지우지는 않음)
-const RUNS_KEY = 'runs-2';
-const BEST_KEY = 'best-2';
+// 12-04 사용자: "기존 기록 다숨기기해줘" — 실전 모드(광클·보장 없음·성공률 식)부터 내 기록을 새로 시작해요(예전 runs-2·best-2 는 지우지 않고 안 읽어요)
+const RUNS_KEY = 'runs-3';
+const BEST_KEY = 'best-3';
 
 function readRaw(key) {
   try {

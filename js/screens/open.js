@@ -25,7 +25,7 @@
 //     - 하얀 화면·로딩·단추가 늦게 먹힌 시간은 누른 뒤의 일이라 넣지 않아요.
 //     - 통신(netMs): 이 폰의 실제 편도(12-04 사용자: "네트워크 지연 이런거 다 고려할수있나" · "lte, wifi 속도"). 오픈 전 카운트다운 동안
 //       순위 서버 /ping 을 5번 재서 가운데 왕복 ÷ 2(js/netprobe.js → session.log.open.netProbeMs, netSource 'probe').
-//       순위 기록을 보내는 판에서만 재요. 못 쟀으면(로컬 시험·다 실패·아직 재는 중) 예전처럼 0~0.1초 무작위(netSource 'random').
+//       순위 기록을 보내는 판에서만 재요. 못 쟀으면(로컬 시험·다 실패·아직 재는 중) 보통값 근처 0.03~0.05초 무작위(netSource 'random'). 순번에는 (통신 − 0.04초)를 ±0.01초까지만 쳐요(12-04 검토).
 //   남기는 것: session.openInfo = { btnLateMs, reactMs, netMs, netSource } (결과 화면 '버튼 늦게 열림'·'내 반응' · 대기 화면 '통신'),
 //     session.log.open = { lateMs(= 내 반응), reactMs, btnLateMs, netMs, netSource, netProbeMs, rankLateMs, lagMs, unlockAt, openedAt, stuckUntil }.
 //   보장은 없어요(12-04 사용자). 내 반응(켜진 뒤 마지막 누름)은 순번에만 들어가요.
@@ -176,7 +176,9 @@ const BTN_SHARE = 0.15; // 단추가 늦게 열린 시간 가운데 내 늦음�
 const BTN_CAP_MS = 300; // 그 몫의 최대
 // 12-04(0.01초 단위로 갈리는 지옥): 보통 늦음(0.8초)까지는 모두가 겪는 거라 순번에 안 쳐요. 그보다 늦게 열린 만큼만 몫(15%)을 쳐요.
 const BTN_FREE_MS = 800;
-const NET_MAX_MS = 100; // 통신을 못 쟀을 때 0~0.1초 무작위(잰 값은 js/netprobe.js)
+const NET_FALLBACK = [30, 50]; // 못 쟀을 때 통신(ms) — 보정(tests/calibrate.mjs)과 같은 범위
+// 12-04 검토: 잰 통신은 '어느 데이터센터로 연결되느냐'(예: 로스앤젤레스 편도 0.075초)가 대부분이라, 순번에는 ±0.01초까지만 쳐요(화면 표시는 잰 값 그대로).
+const NET_TERM_MAX = 10;
 // 12-04: 통신은 보통(편도 0.04초)과의 차이만 순번에 쳐요 — 와이파이가 빠르면 조금 앞, LTE 가 느리면 조금 뒤(tests/calibrate.mjs 와 같게)
 const NET_TYPICAL_MS = 40;
 // 화면 그림 한 장(60Hz 약 16.7ms). 화면이 평소처럼 그리고 있었으면(바로 앞 그림 + 한 장 안에 단추를 켰으면) 켠 그림 시각을
@@ -238,9 +240,9 @@ export default {
       } else if (pingAt) {
         probeNet({ url: pingAt, signal: ctx.signal })
           .then((ms) => {
-            if (ms == null) return;
+            if (ms == null || !ctx.alive()) return; // 화면을 떠나며 끊긴 값은 버려요(12-04 검토)
             writeNetCache(ms);
-            if (pressed || !ctx.alive()) return;
+            if (pressed) return;
             L.netProbeMs = ms;
             ctx.save(); // 새로고침해도 이어지게 바로 적어요
           })
@@ -449,13 +451,14 @@ export default {
       // 대기 순번용 늦음 = 내 반응 + 늦게 열린 몫(0.8초 넘는 만큼의 15%, 많아야 0.3초) + (통신 − 보통 0.04초)(위 설명)
       const reactMs = Math.round(Math.max(0, tapAt - openedAt));
       const btnLateMs = Math.round(Math.max(0, openedAt - s.openAt));
-      // 통신: 오픈 전에 잰 이 폰의 실제 편도(js/netprobe.js), 못 쟀으면 예전처럼 0~0.1초 무작위.
+      // 통신: 오픈 전에 잰 이 폰의 실제 편도(js/netprobe.js), 못 쟀으면 0.03~0.05초 무작위. 순번엔 보통(0.04초)과의 차이를 ±0.01초까지만.
       // 무작위 값은 언제나 뽑아요(잰 값을 써도 같은 씨앗이면 뒤 난수 순서가 같게).
-      const randomNetMs = Math.round(ctx.rng.range(0, NET_MAX_MS));
+      const randomNetMs = Math.round(ctx.rng.range(NET_FALLBACK[0], NET_FALLBACK[1]));
       const netSource = Number.isFinite(L.netProbeMs) ? 'probe' : 'random';
       const netMs = netSource === 'probe' ? Math.max(0, Math.round(L.netProbeMs)) : randomNetMs;
       const btnPartMs = Math.min(BTN_CAP_MS, Math.round(BTN_SHARE * Math.max(0, btnLateMs - BTN_FREE_MS)));
-      const rankLateMs = Math.max(0, reactMs + btnPartMs + (netMs - NET_TYPICAL_MS));
+      const netTermMs = Math.max(-NET_TERM_MAX, Math.min(NET_TERM_MAX, netMs - NET_TYPICAL_MS));
+      const rankLateMs = Math.max(0, reactMs + btnPartMs + netTermMs);
       s.openInfo = { btnLateMs, reactMs, netMs, netSource, taps: last ? last.taps : 1 };
       ctx.log({ lateMs: reactMs, reactMs, btnLateMs, netMs, netSource, rankLateMs, lagMs: info.lagMs, via: info.source, taps: last ? last.taps : 1 });
       // 서버가 받은 때는 단추가 반응한 때(firedAt)예요. 보장은 없어요(12-04 — 빨라도 좌석 경쟁에서 질 수 있어요).

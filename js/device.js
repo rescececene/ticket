@@ -9,12 +9,15 @@
 // 정보가 없으면(글자 없음·그래픽 칩을 못 읽음) 막지 않아요. 확장 프로그램으로 칩 이름까지 속이면 뚫릴 수 있어요(받아들임).
 
 const MOBILE_GPU = /Adreno|Mali|PowerVR|Apple GPU|Xclipse|Immortalis|Maleoon|Vivante/i;
+// PC 에만 나오는 표시(윈도우 그래픽 API) — 진짜 폰은 Direct3D 를 안 써요. 윈도우 ARM 노트북(Adreno X1 …)도 이걸로 가려요(12-04 검토)
+const PC_ONLY_GPU = /Direct3D|D3D1[01]|Microsoft Basic Render/i;
 const DESKTOP_GPU = /Direct3D|D3D1[01]|NVIDIA|GeForce|Quadro|Radeon|\bAMD\b|Intel|Iris|Metal Renderer|Apple M\d|llvmpipe|SwiftShader|Mesa|Microsoft Basic Render/i;
 
 /** 그래픽 칩 이름이 PC 것인가. 비었거나 모바일 칩이면 false. */
 export function gpuLooksDesktop(name) {
   const s = typeof name === 'string' ? name : '';
   if (!s) return false;
+  if (PC_ONLY_GPU.test(s)) return true;
   if (MOBILE_GPU.test(s)) return false;
   return DESKTOP_GPU.test(s);
 }
@@ -47,8 +50,14 @@ export function isPhoneLike(nav = typeof navigator !== 'undefined' ? navigator :
   const touch = Number(nav.maxTouchPoints);
   const gpuOf = () => (env && 'gpu' in env ? env.gpu : env && env.skipGpu ? '' : readGpu());
   // 안드로이드 태블릿 '데스크톱 보기'(삼성 태블릿 기본)는 글자가 'X11; Linux x86_64' 예요 → 터치 여러 점 + 모바일 그래픽 칩이 보이면 허용
-  if (/Linux/i.test(ua) && !/Android|Windows|CrOS/i.test(ua)) return touch > 1 && MOBILE_GPU.test(String(gpuOf() || ''));
-  const phoneUa = /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && touch > 1);
+  //   칩 이름을 못 읽으면(WebGL 꺼짐 등) 터치 여러 점만으로 허용해요 — 리눅스 PC 는 거의 터치가 없어요(12-04 검토)
+  if (/Linux/i.test(ua) && !/Android|Windows|CrOS|OpenHarmony/i.test(ua)) {
+    if (!(touch > 1)) return false;
+    const g = String(gpuOf() || '');
+    return !g || (MOBILE_GPU.test(g) && !PC_ONLY_GPU.test(g));
+  }
+  // 화웨이 HarmonyOS 폰은 글자에 Android·iPhone 이 없고 'OpenHarmony … Mobile' 이에요(12-04 검토)
+  const phoneUa = /Android|iPhone|iPad|iPod|OpenHarmony/i.test(ua) || (/Macintosh/i.test(ua) && touch > 1);
   if (!phoneUa) return false;
   if (Number.isFinite(touch) && touch <= 0) return false;
   return !gpuLooksDesktop(gpuOf());

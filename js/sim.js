@@ -10,9 +10,9 @@
 //     20초~2분 남짓 걸려요(shopSec). 그래서 2초 넘게 늦으면 좌석 화면에 닿을 즈음 거의 매진이에요.
 //   → 매진 시각은 따로 정하지 않아요. 대기열이 빠지는 속도에서 저절로 나와요.
 // - 보장은 없어요(12-04 사용자: "보장기준이 왜있는거지? 실제로도있나" → 없앰). 빨리 눌러도 떨어질 수 있어요.
-// - 서버 운(12-04): 같은 때 눌러도 서버에 닿는 순서는 들쭉날쭉해요(실제 후기: 정각에 눌러 4천 번 · 2만 번).
-//   joinQueue 가 누를 때마다 luckMs 를 뽑아 순번용 늦음에 더해요: luckClean 확률로 0~50ms(깔끔),
-//   아니면 로그정규(중앙값 luckMedMs, 퍼짐 luckSigma, 5초에서 끊음). 반응 화면 숫자는 그대로, 대기 순번에만 들어가요.
+// - 서버 운(luck)은 지금 꺼져 있어요(luckClean 값이 없으면 0) — 반응이 0.01초 단위로 갈리게(12-04). 켜면 순번용 늦음에 0~50ms 또는 로그정규를 더해요.
+// - 한 판에 한 번 뽑기(winGate, 12-04 마지막): 대기 번호를 받을 때 등급마다 자격을 한 번 뽑아요. 자격 없는 등급은 구역·좌석 화면에서 매진으로 보여요.
+//   숫자는 PARAMS.hell 위 주석과 docs/spec.md ★★★ 9번을 봐요.
 // - 늦게 온 사람(lateUsers 14만 5천 명)이 오픈 1.5초 뒤부터 줄 뒤에 붙어요. 순번·'현재 대기인원'에만 들어가고 판매는 그대로예요
 //   (그 사람들 차례는 표가 다 팔린 뒤에 와요).
 // - 예매율: sim.soldShare(t) = 3일 합친 전체 좌석 중 t 때 팔린 자리(결제 끝남 + 남이 잡고 있음 + 내 자리) 비율(0~1).
@@ -66,6 +66,10 @@ import { createRng } from './rng.js';
  *   pressCurve   [[초, 그때까지 누른 비율], …] — 있으면 위 공식 대신 이 표(사이는 곧게). 마지막 비율 뒤로는 그대로
  *   luckClean, luckMedMs, luckSigma  서버 운(위 설명). luckClean 1 이면 운 없음
  *   vipRisk      VIP 좌석을 누를 때 뺏길 세기 배수(12-04 "VIP 는 개빡세게"). 없으면 1
+ *   winGate      (12-04 마지막) 한 판에 한 번 뽑기: { vip: [[반응초, %], …], general: […] }. 대기 번호를 받을 때 등급마다 난수 u 를 한 번 뽑아
+ *                u < 표(내 반응) 인 등급만 이번 판에 빈자리가 보여요. 아니면 구역·좌석 화면에서 그 등급이 매진으로 보여요(날짜 화면 숫자는 전체 그대로).
+ *                뒤로 밀리면(새로고침·뒤로 가기·60초 이탈) 내 반응이 늘어 자격이 줄기만 해요. → 성공률 상한이 몇 번 누르든 지켜져요.
+ *                (사용자: "이선좌 너무 높은데 30%정도로" · 성공률 그대로 · "0.01초여도 최대 VIP 10%·일반석 15%")
  *   winTable, winTaps  좌석 잡힐 확률을 식으로 정해요(12-04 사용자: "수학적 알고리즘 넣을수있나" · "이선좌 진짜 잘뜨게 빡칠정도로").
  *                winTable = { vip: [[반응초, 목표 성공 %], …], general: […] } — 그 등급만 노린 '보통 사람'의 목표 성공률(사이는 곧게).
  *                좌석 한 번 누를 때 잡힐 확률 p = 1 − (1 − 목표/100)^(1 / winTaps[등급]) — 보통 사람이 winTaps 번쯤 누르면 목표대로 돼요.
@@ -76,11 +80,13 @@ import { createRng } from './rng.js';
 export const PARAMS = Object.freeze({
   practice: Object.freeze({ users: 3000, drainPerSec: 40, stallChance: 0.08, buyRate: 0.55, pickNoise: 0.06, wantPow: 1.3, rushBase: 0.35, rushGain: 1.0, rushFocus: 0.03, resellMin: 2.5, resellSpan: 8, releaseShare: 0.03, waveShare: 0.02, grabRisk: 0.15, holdSec: 480, pushBack: 0.25, shopMin: 8, shopScale: 7 }),
   real: Object.freeze({ users: 40000, drainPerSec: 100, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.035, wantPow: 1.6, rushBase: 0.25, rushGain: 1.3, rushFocus: 0.07, resellMin: 1.5, resellSpan: 10, releaseShare: 0.07, waveShare: 0.05, grabRisk: 0.6, holdSec: 480, pushBack: 0.5, shopMin: 10, shopScale: 9 }),
-  // 12-04 사용자 목표에 맞춘 지옥(tests/calibrate.mjs · optimize.mjs · tunek.mjs 로 보정 — '보통 사람': 들어간 뒤 좌석까지 30~50초, 버튼 늦게 켜짐 렉 포함).
-  //   "대부분 0.02초 안에들어올거야" → 정각 직후 몰림(pressCurve: 0.01초 25% · 0.02초 34% · 0.05초 61% …, 대기 5만 명 중) · 줄 선 사람 중 사는 사람 24%(허수 대기자)
-  //   목표(확정 표): 반응 0.01초 VIP 노림 5%·일반 노림 10%·VIP 남음 20%·일반 남음 50% / 0.02초 3%·8%·5%·40% / 0.05초 1%·5%·0%·23% / 0.1초 0%·2%·0%·5% / 0.2초+ 0%·1% 이하
-  //   좌석 잡힐 확률 식(winTable · winTaps): 0.01초 일반석 한 번 누를 때 약 0.6%(이선좌 99%) — "이선좌 진짜 잘뜨게 빡칠정도로"
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.244, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0.004, waveShare: 0.01, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 22.6, pressCurve: [[0.005, 0.1192], [0.01, 0.251], [0.015, 0.2599], [0.02, 0.3357], [0.03, 0.5238], [0.05, 0.6098], [0.1, 0.8043], [0.2, 0.8979], [0.5, 0.95], [1, 0.97], [2, 0.985], [5, 0.995], [20, 1]], winTable: { vip: [[0, 5], [0.01, 5], [0.02, 3], [0.05, 1], [0.1, 0]], general: [[0, 10], [0.01, 10], [0.02, 8], [0.05, 5], [0.1, 2], [0.2, 1], [0.3, 0.5], [1, 0.3], [3, 0.2]] }, winTaps: { vip: [[0, 2.82], [0.01, 2.82], [0.02, 0.49], [0.05, 0.49]], general: [[0, 16.5], [0.01, 16.5], [0.02, 9.57], [0.05, 4.8], [0.1, 0.153], [0.2, 0.5]] } }),
+  // 12-04 사용자 목표에 맞춘 지옥(tests/calibrate.mjs 로 보정 — '보통 사람': 들어간 뒤 좌석까지 30~50초, 버튼 늦게 켜짐 렉 포함).
+  //   "대부분 0.02초 안에들어올거야" → 정각 직후 몰림(pressCurve: 0.01초 25% · 0.02초 34% · 0.05초 61% · 0.1초 80% …, 대기 5만 명 중)
+  //   "이선좌 너무 높은데 30%정도로" + 성공률 그대로 + "0.01초여도 최대 VIP 10%·일반석 15%" → 한 판에 한 번 뽑기(winGate):
+  //   반응 0.01초 VIP 10%·일반 15% / 0.02초 6%·12% / 0.05초 2%·7% / 0.1초 0%·3% / 0.2초 0%·1% — 자격 없는 등급은 들어가면 매진으로 보여요.
+  //   자격이 있으면 빈자리를 누를 때 85% 로 잡혀요 → 이선좌 약 32%(늦게 그려지는 지도에서 이미 팔린 자리 포함).
+  //   줄 선 사람 중 사 가는 사람 20%(허수 대기자), VIP 노리는 사람 25%, 고르는 시간 12초 + 감마(2, 40) — 3일 매진 약 4분 15초(절반 2분 40초).
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.25, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0.004, waveShare: 0.01, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, pressCurve: [[0.005, 0.1192], [0.01, 0.251], [0.015, 0.2599], [0.02, 0.3357], [0.03, 0.5238], [0.05, 0.6098], [0.1, 0.8043], [0.2, 0.8979], [0.5, 0.95], [1, 0.97], [2, 0.985], [5, 0.995], [20, 1]], winGate: { vip: [[0, 10], [0.01, 10], [0.02, 8], [0.05, 2.5], [0.1, 0]], general: [[0, 15], [0.01, 15], [0.02, 12], [0.05, 7], [0.1, 3], [0.2, 1], [0.3, 0.3], [0.5, 0]] }, winTable: { vip: [[0, 85]], general: [[0, 85]] }, winTaps: { vip: 1, general: 1 } }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -149,6 +155,8 @@ let book = {};
 let saleTimes = {}; // 날짜 → 팔린 시각 오름차순(판매 속도 재기용)
 let fullAt = {}; // 날짜 → 다 팔린 시각(Infinity = 안 다 팔림)
 let held = []; // 내가 잡은 좌석 [{ dateId, seatId, at, holdUntil }] — 1인 1매라 많아야 하나
+let gateU = null; // 이번 판 '자리 자격' 난수 { vip, general }(0~1) — joinQueue 때 한 번만 뽑아요(winGate)
+let elig = { vip: true, general: true }; // 이번 판에 그 등급 자리를 볼 수 있나(winGate)
 let myReact = 1000; // 내 반응(ms) — 좌석 잡힐 확률 식(winTable)에 써요. joinQueue 가 정하고, 맨 뒤로 밀리면 늘어나요
 let deadline = null; // 좌석 선택 제한(8분)이 끝나는 시각 — app.js 가 날짜 화면에 처음 들어갈 때 정해요
 let grabRng = createRng(1);
@@ -313,13 +321,6 @@ function buildSales(r) {
   }
 }
 
-/** 3일 합쳐 t 까지 (처음) 팔린 자리 수(풀린 표는 빼고 셈). */
-function soldTotalAt(t) {
-  let n = 0;
-  for (const d of DATE_IDS) n += countBetween(saleTimes[d], -Infinity, t);
-  return n;
-}
-
 /** 끝까지 갈 수 있는 가장 뒤 순번(대기열이 끝내 들여보내는 사람 수 − 1, 접속자 수의 99.5% 안).
  *  순번이 이보다 뒤면 대기열이 영영 안 끝나요 → 순번을 만드는 곳(joinQueue·joinEnd·pushBack)과 queueAt 이 모두 이 안으로 묶어요. */
 function rankMax() {
@@ -375,10 +376,36 @@ function heldIndex(dateId, seatId) {
   return held.findIndex((h) => h.dateId === dateId && h.seatId === seatId);
 }
 
-function freeCount(dateId, from, to, t) {
+/** 좌석 등급 이름(winGate·winTable 표 이름) */
+function gradeKey(i) {
+  return IS_VIP[i] === 1 ? 'vip' : 'general';
+}
+
+/** 지금 내 반응으로 이번 판 자격을 다시 정해요(난수 gateU 는 그대로 — 반응이 늘면 자격은 줄기만 해요). */
+function updateGate() {
+  const G = P.winGate;
+  if (!G || !gateU) {
+    elig = { vip: true, general: true };
+    return;
+  }
+  const r = myReact / 1000;
+  elig = { vip: gateU.vip * 100 < lerpTable(G.vip, r), general: gateU.general * 100 < lerpTable(G.general, r) };
+}
+
+/** 이번 판에 나에게는 매진으로 보이는 자리인가(winGate 자격 없음). 대기열에 서기 전(joinQueue 전)엔 막지 않아요. */
+function blockedForMe(i) {
+  return !!P.winGate && gateU != null && !elig[gradeKey(i)];
+}
+
+/** 나에게 보이는 '팔림'(진짜 팔림 + 자격 없는 등급). 예매율(soldShare·soldBy)은 진짜 팔림만 세요. */
+function visSold(b, i, t) {
+  return soldNow(b, i, t) || blockedForMe(i);
+}
+
+function freeCount(dateId, from, to, t, mine = true) {
   const b = book[dateId];
   let n = 0;
-  for (let i = from; i < to; i++) if (!soldNow(b, i, t)) n++;
+  for (let i = from; i < to; i++) if (!(mine ? visSold(b, i, t) : soldNow(b, i, t))) n++;
   return n;
 }
 
@@ -451,7 +478,7 @@ function winChance(i) {
 function judge(dateId, i, tapAt, lag, stage = 'tap') {
   const b = book[dateId];
   const decideAt = tapAt + lag;
-  if (soldNow(b, i, tapAt)) return { ok: false, reason: 'sold', soldAt: b.first[i] };
+  if (visSold(b, i, tapAt)) return { ok: false, reason: 'sold', soldAt: b.first[i] };
   const nxt = nextSale(b, i, tapAt);
   if (nxt <= decideAt) {
     return { ok: false, reason: 'taken', soldAt: nxt };
@@ -505,6 +532,8 @@ export const sim = {
     fullAt = {};
     held = [];
     myReact = 1000;
+    gateU = null;
+    elig = { vip: true, general: true };
     deadline = null;
     buildSales(r.fork('sales'));
     grabRng = r.fork('grab');
@@ -579,6 +608,9 @@ export const sim = {
     const late = Math.max(0, Number(lateMs) || 0);
     myReact = Number.isFinite(opts.reactMs) ? Math.max(0, opts.reactMs) : late;
     const at = Number.isFinite(t) ? t : openAt + Math.min(late, 36e5);
+    const gr = createRng(`${seed}:gate:${Math.round(Math.min(late, 1e9))}:${Math.round(at % 1e9)}`);
+    gateU = { vip: gr.next(), general: gr.next() };
+    updateGate();
     const luckMs = drawLuck(createRng(`${seed}:luck:${Math.round(Math.min(late, 1e9))}:${Math.round(at % 1e9)}`));
     const rank = sim.rankFor(late + luckMs);
     const ahead0 = Math.max(0, Math.round(rank - processedAt((at - openAt) / 1000)));
@@ -589,6 +621,7 @@ export const sim = {
   joinEnd(t) {
     need();
     myReact = Math.max(myReact, t - openAt); // 맨 뒤로 들어가면 늦게 누른 것과 같아요
+    updateGate();
     const rank = fitRank(sim.pressedBy(t));
     const ahead0 = Math.max(1, Math.round(rank - processedAt((t - openAt) / 1000)));
     return { rank, lateMs: Math.max(0, t - openAt), luckMs: 0, joinedAt: t, ahead0, pushedBack: 1 };
@@ -631,6 +664,7 @@ export const sim = {
     // 이미 맨 뒤(누른 사람 수보다 뒤)였으면 그대로 — 밀다가 오히려 앞으로 가지 않게요
     ticket.rank = fitRank(Math.max(from, Math.min(Math.max(pressed, from), from + move)));
     myReact = Math.max(myReact, t - openAt); // 뒤로 밀리면 늦게 누른 것과 같아요
+    updateGate();
     const after = sim.queueAt(ticket, t).ahead;
     ticket.ahead0 = Math.max(after, 1);
     ticket.pushedBack = (ticket.pushedBack || 0) + 1;
@@ -642,7 +676,8 @@ export const sim = {
   /** 그 날짜에 남은 자리 수(t 때). 내가 잡은 자리는 빼요. 풀린 표가 떠 있으면 그만큼 늘어요. */
   leftByDate(dateId, t) {
     need();
-    return book[dateId] ? freeCount(dateId, 0, N, t) : 0;
+    // 날짜 화면은 전체 숫자 그대로(winGate 로 막은 등급도 세요) — 매진은 구역·좌석 화면에서 보여요
+    return book[dateId] ? freeCount(dateId, 0, N, t, false) : 0;
   },
 
   /** 그 날짜·구역(조각 id)에 남은 자리 수(t 때). */
@@ -665,7 +700,7 @@ export const sim = {
   soldBy(t) {
     need();
     let n = 0;
-    for (const d of DATE_IDS) n += N - freeCount(d, 0, N, t);
+    for (const d of DATE_IDS) n += N - freeCount(d, 0, N, t, false); // 예매율은 진짜 팔림만
     return n;
   },
 
@@ -687,7 +722,7 @@ export const sim = {
     need();
     if (heldIndex(dateId, seatId) >= 0) return false;
     const i = seatIndex(seatId);
-    return i < 0 || !book[dateId] ? true : soldNow(book[dateId], i, t);
+    return i < 0 || !book[dateId] ? true : visSold(book[dateId], i, t);
   },
 
   /** 구역 좌석들의 t 때 모습: [{ id, row, num, x, y, want, soldAt, sold, mine }]. 좌석 지도 그릴 때 써요.
@@ -702,7 +737,7 @@ export const sim = {
       const i = z.first + k;
       const s = SEATS[i];
       const own = heldIndex(dateId, s.id) >= 0;
-      out[k] = { id: s.id, row: s.row, num: s.num, x: s.x, y: s.y, want: s.want, soldAt: b.first[i], sold: !own && soldNow(b, i, t), mine: own };
+      out[k] = { id: s.id, row: s.row, num: s.num, x: s.x, y: s.y, want: s.want, soldAt: b.first[i], sold: !own && visSold(b, i, t), mine: own };
     }
     return out;
   },
@@ -727,8 +762,9 @@ export const sim = {
     if (i < 0 || !b) return 1;
     if (heldIndex(dateId, seatId) >= 0) return 0;
     const lag = Math.max(0, Number(lagMs) || 0);
-    if (soldNow(b, i, tapAt) || nextSale(b, i, tapAt) <= tapAt + lag) return 1;
-    return grabOdds(dateId, i, tapAt, lag);
+    if (visSold(b, i, tapAt) || nextSale(b, i, tapAt) <= tapAt + lag) return 1;
+    const pWin = winChance(i); // judge 와 같은 계산(식이 있으면 식)
+    return pWin != null ? 1 - pWin : grabOdds(dateId, i, tapAt, lag);
   },
 
   /** 좌석 확보([좌석선택완료] 판정). 1인 1매라 좌석 하나만 잡아요(배열을 주면 첫 칸만 봐요).
@@ -763,7 +799,7 @@ export const sim = {
       const z = zoneById(zid);
       if (!z) continue;
       for (let i = z.first; i < z.first + z.count; i++) {
-        if (soldNow(b, i, decideAt)) continue;
+        if (visSold(b, i, decideAt)) continue;
         const key = SEATS[i].want + grabRng.range(0, 0.04);
         if (key > bestKey) {
           bestKey = key;

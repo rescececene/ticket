@@ -54,6 +54,7 @@ const $barTag = document.getElementById('bar-tag');
 const $quit = document.getElementById('bar-quit');
 
 // ── 주소 장치(사람에게는 안 보여요) ─────────────────────────
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 function readParams(search) {
   const q = new URLSearchParams(search);
   const num = (k) => {
@@ -70,7 +71,8 @@ function readParams(search) {
     test: q.get('test') === '1', // 보안문자 답 등을 window.__test 에 내놓아요
     fast: fast && fast > 0 ? Math.min(fast, 1000) : 1, // 시간 N배 빠르게
     chaos: q.get('chaos') !== '0', // ?chaos=0 이면 렉 끄기
-    screen: SCREENS.includes(screen) ? screen : null, // 그 화면으로 바로 가기
+    // 그 화면으로 바로 가기 — 로컬 시험 주소에서만(12-04 검토: 공개 주소에 ?screen=open 을 붙이면 PC 막기를 건너뛰어서)
+    screen: SCREENS.includes(screen) && LOCAL_HOST ? screen : null,
     seed: seed != null ? Math.floor(Math.abs(seed)) : null, // 같은 결과가 나오게
     diff: DIFF_IDS.includes(diff) ? diff : null, // (시험용) 난이도 — 없으면 고정값 지옥
   });

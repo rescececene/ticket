@@ -88,7 +88,7 @@ export default {
     ctx.on(start, 'click', () => {
       if (started) return;
       // PC 예매 불가(12-04 사용자: "pc일때는 예매불가라고 팝업" · "실제로도 예매 시작 작업안되고") — 실제 예매는 모바일 앱에서만 돼요.
-      // 카운트다운·순위 서버 시작 기록 없이 창만 띄워요. 처음 화면·순위표 보기는 PC 도 돼요.
+      // 카운트다운·순위 서버 시작 기록 없이 창만 띄워요. 처음 화면은 PC 도 볼 수 있어요(순위표는 결과 화면에만 있어서 PC 는 못 봐요).
       // 로컬 시험(?test=1 + localhost)만 그래픽 칩 확인을 건너뛰어요(시험 브라우저는 PC 칩이라서). 공개 주소에서는 늘 봐요.
       const localTest = !!ctx.params.test && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
       if (!isPhoneLike(navigator, { skipGpu: localTest })) {

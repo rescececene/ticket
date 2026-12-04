@@ -13,7 +13,7 @@
 //   clock      ctx.clock(없으면 js/clock.js). now()·eventTime() 을 써서 ?fast=N 이 먹어요.
 //   onTap(info) 살아난 "티켓 예매하기"를 누르면 불러요.
 //              info = { tapAt, firedAt, lagMs, readyAt, source: 'sheet' }
-//              tapAt = 단추가 살아난 뒤 처음 누른 때(연습 시계, 렉으로 늦게 먹혀도 처음 누른 때)
+//              tapAt = 처리된 누름 시각 — 순번 기준(켜진 뒤 처리 전 마지막 누름)은 open.js 가 js/taps.js 로 골라요(12-04)
 //   onClose()  사람이 X(또는 Esc)로 닫았을 때만 불러요(close() 로 닫을 때는 안 불러요)
 //   isAgreed() 체크 칸 상태. false 면 누를 때 "필수 항목에 동의해주세요."만 띄우고 onTap 을 안 불러요.
 //   signal     AbortSignal — 끊기면 destroy()

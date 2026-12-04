@@ -51,7 +51,9 @@ export default {
 
     // 12-04 사용자: "반응(초) 띄어줘" "대기열에서" · "0.01단위가 가장작은거같아" → 0.001초까지 — 순번을 정한 내 반응(켜진 뒤 마지막 누름, open.js)
     // 12-04 사용자: "lte, wifi 속도" — 통신을 이 폰에서 실제로 쟀으면(open.js netSource 'probe') 뒤에 ' · 통신 0.042초'(편도)를 붙여요
-    const oi = s.openInfo || null;
+    // 새로고침으로 이어 온 판은 openInfo 가 비어 있어요 → 결과 화면처럼 기록(log.open)에서 채워요(12-04 검토)
+    const lo = s.log && s.log.open;
+    const oi = s.openInfo || (lo && Number.isFinite(lo.reactMs) ? lo : null);
     const reactMs = oi && Number.isFinite(oi.reactMs) ? oi.reactMs : null;
     const netMs = oi && oi.netSource === 'probe' && Number.isFinite(oi.netMs) ? oi.netMs : null;
     const sec = (ms) => (Math.round(ms) / 1000).toFixed(3);
