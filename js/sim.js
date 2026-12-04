@@ -83,10 +83,11 @@ export const PARAMS = Object.freeze({
   // 12-04 사용자 목표에 맞춘 지옥(tests/calibrate.mjs 로 보정 — '보통 사람': 들어간 뒤 좌석까지 30~50초, 버튼 늦게 켜짐 렉 포함).
   //   "0.3초이하로안되는데" → 시간 칸 10배(사람 반응·먹통 렉 때문에 0.01초대는 아무도 못 닿음): 몰림 곡선 pressCurve 0.1초 25% · 0.2초 34% · 0.5초 61% · 1초 80% …(대기 5만 명 중)
   //   "이선좌 너무 높은데 30%정도로" + 성공률 그대로 + "0.01초여도 최대 VIP 10%·일반석 15%" → 한 판에 한 번 뽑기(winGate):
-  //   반응 0.1초 VIP 10%·일반 15%(최대) / 0.2초 6%·12% / 0.5초 2%·7% / 1초 0%·3% / 2초 이상 0%·1% 이하 — 자격 없는 등급은 들어가면 매진으로 보여요.
-  //   자격이 있으면 빈자리를 누를 때 68% 로 잡혀요 → 이선좌 약 33%(늦게 그려지는 지도에서 이미 팔린 자리 포함).
+  //   반응 0.1초 VIP 10%·일반 15%(최대) / 0.2초 7%·11% / 0.5초 3%·9% / 1초 0%·3% / 2초 이상 0%·1% 이하(디시에 올린 짤과 같은 숫자 — 자격 = 성공률)
+  //   자격 없는 등급은 들어가면 매진으로 보여요. 자격 뽑기는 새로고침해도 되살려요(app.js saveLive·resumeLive · sim.gateState/restoreGate).
+  //   자격이 있으면 빈자리를 누를 때 70% 로 잡혀요 → 이선좌 약 32%(늦게 그려지는 지도에서 이미 팔린 자리 포함).
   //   줄 선 사람 중 사 가는 사람 20%(허수 대기자), VIP 노리는 사람 25%, 고르는 시간 12초 + 감마(2, 40) — 3일 매진 약 4분 15초(절반 2분 40초).
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.25, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0.004, waveShare: 0.01, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [0.1, 10], [0.2, 5.5], [0.5, 2.5], [1, 0]], general: [[0, 15], [0.1, 15], [0.2, 12], [0.5, 7], [1, 4.5], [2, 1], [3, 0.3], [5, 0]] }, winTable: { vip: [[0, 68]], general: [[0, 68]] }, winTaps: { vip: 1, general: 1 } }),
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.25, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0.004, waveShare: 0.01, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [0.1, 10], [0.2, 7], [0.5, 3], [1, 0]], general: [[0, 15], [0.1, 15], [0.2, 11], [0.5, 9], [1, 3], [2, 1], [3, 0.3], [5, 0]] }, winTable: { vip: [[0, 70]], general: [[0, 70]] }, winTaps: { vip: 1, general: 1 } }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -615,6 +616,21 @@ export const sim = {
     const rank = sim.rankFor(late + luckMs);
     const ahead0 = Math.max(0, Math.round(rank - processedAt((at - openAt) / 1000)));
     return { rank, lateMs: late, luckMs, joinedAt: at, ahead0, pushedBack: 0 };
+  },
+
+  /** 이번 판 자격 상태(새로고침해도 이어 가게 판 기록에 저장해요 — app.js saveLive). 아직 대기열에 안 섰으면 null. */
+  gateState() {
+    return gateU ? { u: { vip: gateU.vip, general: gateU.general }, react: myReact } : null;
+  },
+
+  /** 저장해 둔 자격 상태를 되살려요(새로고침으로 sim.init 을 다시 한 뒤, joinEnd 전에). 12-04 검토: 안 하면 자격이 풀려 성공률이 76~100% 로 뛰어요.
+   *  g 가 없으면(누른 판인데 옛 기록) 자격 없음으로 쳐요. */
+  restoreGate(g) {
+    need();
+    const ok = g && g.u && Number.isFinite(Number(g.u.vip)) && Number.isFinite(Number(g.u.general));
+    gateU = ok ? { vip: Number(g.u.vip), general: Number(g.u.general) } : { vip: 1, general: 1 };
+    if (ok && Number.isFinite(Number(g.react))) myReact = Math.max(0, Number(g.react));
+    updateGate();
   },
 
   /** 줄 맨 뒤로 들어가요(새로고침·뒤로 가기의 대가). t 까지 누른 사람이 모두 내 앞이에요. */

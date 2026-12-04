@@ -101,6 +101,7 @@ function newSession({ diff, seed, openAt }) {
     zone: null, // 지금 보고 있는(마지막으로 고른) 구역 조각 id 'F1', 'B1a' …
     seats: [], // 잡은(확보한) 좌석 id ['F1-2-5'] — sim.tryGrab 성공 뒤 좌석 화면이 넣어요(1인 1매라 하나)
     ticket: null, // 대기열 표(sim.joinQueue / joinEnd 가 준 것)
+    gate: null, // 한 판 한 번 뽑기 자격(sim.gateState) — 새로고침해도 이어 가요(12-04)
     deadlineAt: null, // 좌석 선택 제한이 끝나는 시각(ms) — 날짜 화면에 들어갈 때 app.js 가 정해요(sim.deadline 과 같아요)
     log: {
       // 단계별 기록 — 그 화면이 채워요(ctx.log / ctx.bump)
@@ -266,7 +267,7 @@ function saveLive() {
     simNow: clock.now(),
     s: {
       run: s.run, diff: s.diff, seed: s.seed, openAt: s.openAt,
-      createdAt: s.createdAt, log: s.log, time: s.time, trail: s.trail, loads: s.loads, lagMs: s.lagMs, lags: s.lags,
+      createdAt: s.createdAt, log: s.log, time: s.time, trail: s.trail, loads: s.loads, lagMs: s.lagMs, lags: s.lags, gate: s.gate,
     },
   };
   try {
@@ -322,7 +323,9 @@ function resumeLive() {
   runNo = Math.max(runNo, o.run || 0);
   // 아직 [예매하기]를 안 눌렀으면 그대로 공연 상세(오픈 대기) 화면
   if (snap.screen === 'open' && session.log.open.lateMs == null) return { screen: 'open', data: { reason: 'refresh' } };
-  // 그 밖에는 실제 예매처럼 대기열 맨 뒤로
+  // 그 밖에는 실제 예매처럼 대기열 맨 뒤로. 한 판 한 번 뽑기 자격은 되살려요(안 하면 새로고침으로 자격이 풀려요 — 12-04 검토)
+  session.gate = o.gate || null;
+  sim.restoreGate(session.gate);
   const now = clock.now();
   session.ticket = sim.joinEnd(now);
   session.log.queue.pushedBack = (session.log.queue.pushedBack || 0) + 1;

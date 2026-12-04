@@ -463,6 +463,7 @@ export default {
       ctx.log({ lateMs: reactMs, reactMs, btnLateMs, netMs, netSource, rankLateMs, lagMs: info.lagMs, via: info.source, taps: last ? last.taps : 1 });
       // 서버가 받은 때는 단추가 반응한 때(firedAt)예요. 보장은 없어요(12-04 — 빨라도 좌석 경쟁에서 질 수 있어요).
       s.ticket = ctx.sim.joinQueue(rankLateMs, info.firedAt, { reactMs });
+      s.gate = ctx.sim.gateState(); // 한 판 한 번 뽑기 자격 — 새로고침해도 이어 가게(app.js saveLive · resumeLive)
       s.log.queue.rank = s.ticket.rank;
       goIn();
     }
