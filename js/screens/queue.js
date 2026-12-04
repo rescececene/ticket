@@ -49,9 +49,9 @@ export default {
     const help = h('button', { type: 'button', class: 'q-help', 'data-test': 'queue-rate-help', 'aria-label': '예매율 설명', 'aria-expanded': 'false', 'aria-controls': 'q-tip' }, '?');
     const tip = h('span', { class: 'q-tip', id: 'q-tip', role: 'tooltip', 'data-test': 'queue-rate-tip', hidden: true }, TIP_TEXT);
 
-    // 12-04 사용자: "반응(초) 띄어줘" "대기열에서" — 순번을 정한 내 반응(켜진 뒤 마지막 누름, open.js)
+    // 12-04 사용자: "반응(초) 띄어줘" "대기열에서" · "0.01단위가 가장작은거같아" → 0.001초까지 — 순번을 정한 내 반응(켜진 뒤 마지막 누름, open.js)
     const reactMs = s.openInfo && Number.isFinite(s.openInfo.reactMs) ? s.openInfo.reactMs : null;
-    const reactLine = reactMs == null ? null : h('p', { class: 'q-react num', 'data-test': 'queue-react' }, `내 반응 ${(Math.round(reactMs / 10) / 100).toFixed(2)}초`);
+    const reactLine = reactMs == null ? null : h('p', { class: 'q-react num', 'data-test': 'queue-react' }, `내 반응 ${(Math.round(reactMs) / 1000).toFixed(3)}초`);
 
     el.append(
       h('div', { class: 'head q-head' }, h('p', { class: 'head-title' }, '접속 인원이 많아 대기 중입니다.'), h('p', { class: 'head-accent' }, '조금만 기다려주세요.'), h('p', { class: 'head-desc' }, show.title)),

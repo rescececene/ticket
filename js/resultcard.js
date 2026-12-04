@@ -218,7 +218,7 @@ export function legendRows(tl, facts = null) {
   if (f) {
     const late = f.btnLateMs || 0;
     rows.push({ ...OPEN_PARTS[0], ms: late, text: late < 5 ? '없음' : fine(late) });
-    rows.push({ ...OPEN_PARTS[1], ms: f.reactMs, text: fine(f.reactMs) });
+    rows.push({ ...OPEN_PARTS[1], ms: f.reactMs, text: f.reactMs < 10000 ? sec3(f.reactMs) : dur(f.reactMs) });
   }
   for (const p of [...(f ? [] : OPEN_PARTS), ...PHASES, LOAD]) {
     const ms = tl.sums[p.key] || 0;
@@ -310,6 +310,11 @@ export function timeOf(sum) {
   if (st && Number.isFinite(st.work) && Number.isFinite(st.total)) return { work: st.work, total: st.total };
   const total = (sum && Number(sum.totalMs)) || 0;
   return { work: workMs(total, sum && sum.lagMs), total };
+}
+
+/** 내 반응 → '0.234초'(0.001초까지 — 12-04 사용자 "0.01단위가 가장작은거같아") */
+export function sec3(ms) {
+  return `${(Math.round(Math.max(0, Number(ms) || 0)) / 1000).toFixed(3)}초`;
 }
 
 /** 짧은 시간(반응 등) → '0.32초' */
