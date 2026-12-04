@@ -2,6 +2,7 @@
 // · "모바일 페이지로 접속한다고해서 되면안되는데 막아야하는데").
 // 실제 예매는 모바일 앱에서만 돼요. 세 가지를 다 봐요.
 //   ① 글자(UA): 안드로이드·아이폰·아이패드(맥 글자 + 터치 2점 이상)여야 해요. 윈도우·맥 데스크톱·리눅스·크롬북은 PC.
+//      단 리눅스 글자 + 터치 여러 점 + 모바일 그래픽 칩이면 안드로이드 태블릿의 '데스크톱 보기'라 허용해요.
 //   ② 터치: 휴대폰 글자인데 터치가 0점이면 PC 의 '모바일 보기'(맥 사파리 반응형 보기 등)예요.
 //   ③ 그래픽 칩: '모바일 보기'(개발자 도구)는 글자·터치·화면 크기를 바꿔도 그래픽 칩 이름은 PC 그대로예요
 //      (NVIDIA·Intel·Radeon·Direct3D·Apple M1(Metal)·SwiftShader …). 진짜 폰은 Apple GPU·Adreno·Mali 등.
@@ -44,9 +45,11 @@ export function isPhoneLike(nav = typeof navigator !== 'undefined' ? navigator :
   const ua = nav && typeof nav.userAgent === 'string' ? nav.userAgent : '';
   if (!ua) return true;
   const touch = Number(nav.maxTouchPoints);
+  const gpuOf = () => (env && 'gpu' in env ? env.gpu : env && env.skipGpu ? '' : readGpu());
+  // 안드로이드 태블릿 '데스크톱 보기'(삼성 태블릿 기본)는 글자가 'X11; Linux x86_64' 예요 → 터치 여러 점 + 모바일 그래픽 칩이 보이면 허용
+  if (/Linux/i.test(ua) && !/Android|Windows|CrOS/i.test(ua)) return touch > 1 && MOBILE_GPU.test(String(gpuOf() || ''));
   const phoneUa = /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && touch > 1);
   if (!phoneUa) return false;
   if (Number.isFinite(touch) && touch <= 0) return false;
-  const gpu = env && 'gpu' in env ? env.gpu : env && env.skipGpu ? '' : readGpu();
-  return !gpuLooksDesktop(gpu);
+  return !gpuLooksDesktop(gpuOf());
 }
