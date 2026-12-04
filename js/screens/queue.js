@@ -50,8 +50,12 @@ export default {
     const tip = h('span', { class: 'q-tip', id: 'q-tip', role: 'tooltip', 'data-test': 'queue-rate-tip', hidden: true }, TIP_TEXT);
 
     // 12-04 사용자: "반응(초) 띄어줘" "대기열에서" · "0.01단위가 가장작은거같아" → 0.001초까지 — 순번을 정한 내 반응(켜진 뒤 마지막 누름, open.js)
-    const reactMs = s.openInfo && Number.isFinite(s.openInfo.reactMs) ? s.openInfo.reactMs : null;
-    const reactLine = reactMs == null ? null : h('p', { class: 'q-react num', 'data-test': 'queue-react' }, `내 반응 ${(Math.round(reactMs) / 1000).toFixed(3)}초`);
+    // 12-04 사용자: "lte, wifi 속도" — 통신을 이 폰에서 실제로 쟀으면(open.js netSource 'probe') 뒤에 ' · 통신 0.042초'(편도)를 붙여요
+    const oi = s.openInfo || null;
+    const reactMs = oi && Number.isFinite(oi.reactMs) ? oi.reactMs : null;
+    const netMs = oi && oi.netSource === 'probe' && Number.isFinite(oi.netMs) ? oi.netMs : null;
+    const sec = (ms) => (Math.round(ms) / 1000).toFixed(3);
+    const reactLine = reactMs == null ? null : h('p', { class: 'q-react num', 'data-test': 'queue-react' }, `내 반응 ${sec(reactMs)}초${netMs == null ? '' : ` · 통신 ${sec(netMs)}초`}`);
 
     el.append(
       h('div', { class: 'head q-head' }, h('p', { class: 'head-title' }, '접속 인원이 많아 대기 중입니다.'), h('p', { class: 'head-accent' }, '조금만 기다려주세요.'), h('p', { class: 'head-desc' }, show.title)),
