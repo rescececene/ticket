@@ -108,6 +108,16 @@
   border-top: 1px solid #eeeeee;
 }
 
+/* 내 반응(12-04) — 카드 맨 아래 작은 회색 한 줄 */
+.screen-queue .q-react {
+  margin: 14px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: #8a8a8a;
+  text-align: center;
+  letter-spacing: -0.01em;
+}
+
 .screen-queue .q-row {
   display: flex;
   align-items: center;

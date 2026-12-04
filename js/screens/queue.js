@@ -49,6 +49,10 @@ export default {
     const help = h('button', { type: 'button', class: 'q-help', 'data-test': 'queue-rate-help', 'aria-label': '예매율 설명', 'aria-expanded': 'false', 'aria-controls': 'q-tip' }, '?');
     const tip = h('span', { class: 'q-tip', id: 'q-tip', role: 'tooltip', 'data-test': 'queue-rate-tip', hidden: true }, TIP_TEXT);
 
+    // 12-04 사용자: "반응(초) 띄어줘" "대기열에서" — 순번을 정한 내 반응(켜진 뒤 마지막 누름, open.js)
+    const reactMs = s.openInfo && Number.isFinite(s.openInfo.reactMs) ? s.openInfo.reactMs : null;
+    const reactLine = reactMs == null ? null : h('p', { class: 'q-react num', 'data-test': 'queue-react' }, `내 반응 ${(Math.round(reactMs / 10) / 100).toFixed(2)}초`);
+
     el.append(
       h('div', { class: 'head q-head' }, h('p', { class: 'head-title' }, '접속 인원이 많아 대기 중입니다.'), h('p', { class: 'head-accent' }, '조금만 기다려주세요.'), h('p', { class: 'head-desc' }, show.title)),
       h(
@@ -63,6 +67,7 @@ export default {
           h('div', { class: 'q-row' }, h('span', { class: 'q-key' }, '현재 대기인원'), waiting),
           h('div', { class: 'q-row' }, h('span', { class: 'q-key' }, '예매율', h('span', { class: 'q-help-wrap' }, help, tip)), rate),
         ),
+        reactLine,
       ),
       h('ul', { class: 'dots q-dots' }, h('li', '잠시만 기다려주시면, 예매하기 페이지로 연결됩니다.'), h('li', '새로고침 하거나 재접속 하시면 대기순서가 초기화 되어 대기시간이 더 길어집니다.')),
       // 11-27 사용자: "대기열은 연습이니 너무 신경 쓰지 말고 과정을 연습하는 거라고 띄우고 싶어"
