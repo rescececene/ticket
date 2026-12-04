@@ -170,6 +170,7 @@ export default {
         sim.pushBack(ticket, t, undefined, { force: true });
         ctx.bump('pushedBack');
         ctx.lag('refresh', 0, 1);
+        ctx.save(); // 밀린 순번 · 새 판매 시간표를 바로 적어 둬요(그 뒤 새로고침해도 이어지게 — 12-04 밤 검토)
       }
       const st = sim.queueAt(ticket, t);
       render(st, t);

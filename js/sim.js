@@ -17,8 +17,10 @@
 //   "니가 말해준 예매확률이랑 남아있는 좌석수가 맞지않는거같아" · "자리 다팔리면 바로 매진되었습니다 떠야지"). 대신 줄을 설 때마다
 //   (joinQueue · joinEnd · pushBack) 아직 안 팔린 자리의 팔리는 시각을 새로 짜요(retime):
 //     · 내가 들어가는 순간(대기열 끝), 등급마다 남은 자리 비율 = 그 반응의 성공 확률(winGate 표 — 0.1초면 VIP 25%·일반석 35%).
-//     · 떨어지는 판: 남은 자리가 VIP 50초·일반석 75초 안에 다 팔려요(처음에 확 빠지고 외톨이 자리 몇 개가 끝까지). 그 등급은 눌러도 늘 이선좌 → 곧 "매진되었습니다."
-//     · 붙는 판: 남은 자리가 VIP 200초·일반석 260초에 걸쳐 천천히 팔려요. 누르면 70% 로 잡혀요.
+//     · 들어간 뒤 남은 자리는 VIP 200초·일반석 260초에 걸쳐 천천히 팔려요(붙는 판 · 떨어지는 판 같아요 — 좌석 화면에 닿을 때 남은 자리가 판을 가리지 않고 확률 근처).
+//     · 떨어지는 판: 좌석 화면을 처음 볼 때(seatView)부터 남은 자리가 VIP 50초·일반석 75초 안에 다 팔려요(처음에 확 빠지고 외톨이 자리 몇 개가 끝까지).
+//       그 등급은 눌러도 늘 이선좌 → 곧 "매진되었습니다."
+//     · 붙는 판: 그대로 천천히 팔리고, 누르면 70% 로 잡혀요.
 //     · 팔리는 순서: VIP 가 먼저, 일반석은 시야 좋은 자리부터. 구역마다 외톨이 자리 2~4개(linger)가 맨 끝까지 남아요.
 //   예매율·남은 자리 수·좌석 지도·매진 시각은 모두 이 시간표 하나에서 나와서 서로 꼭 맞아요. 이미 팔린 자리는 다시 안 풀려요(예매율은 안 내려가요).
 //   새로고침하면 같은 시간표를 다시 짜요(gateState 의 worlds · restoreGate). 지옥은 풀린 표(취소표)가 없어요(사용자: "취소표 없애고 바로 띄어줘").
@@ -173,6 +175,10 @@ let fullAt = {}; // 날짜 → 다 팔린 시각(Infinity = 안 다 팔림). 시
 let fullDirty = {}; // 날짜 → 다 팔린 시각을 다시 세야 하나
 let sellOrder = {}; // 날짜 → { vip: [좌석 번호…], gen: […] } 팔리는 순서(좋은 자리부터 · 구역마다 외톨이 자리는 맨 끝)
 let worlds = []; // 내 판 시간표를 새로 짠 기록 [{ t0, e, react }] — 새로고침하면 똑같이 다시 짜요(gateState · restoreGate)
+let acts = []; // 내가 판을 바꾼 일(누른 자리가 팔림 · 잡은 자리를 놓음 · 좌석 화면을 처음 봄) — logAct · replayAct(새로고침 때 같은 차례로 다시 해요)
+let viewedWorld = -1; // 좌석 화면을 처음 본 시간표 번호(worlds 길이) — seatView 는 시간표마다 한 번만
+const WORLDS_MAX = 50; // 새로고침 때 되살리는 시간표 기록 수(그 뒤로는 조금 달라져도 예매율은 안 내려가요)
+const ACTS_MAX = 4000; // 저장하는 '내가 바꾼 일' 수(최근 것)
 let held = []; // 내가 잡은 좌석 [{ dateId, seatId, at, holdUntil }] — 1인 1매라 많아야 하나
 let gateU = null; // 이번 판 '자리 자격' 난수 { vip, general }(0~1) — joinQueue 때 한 번만 뽑아요(winGate)
 let elig = { vip: true, general: true }; // 이번 판에 그 등급 자리를 잡을 수 있나(winGate — 붙는 판)
@@ -410,15 +416,57 @@ function nextSale(b, i, t) {
   return -Infinity;
 }
 
+/** 내가 판을 바꾼 일(누른 자리가 팔림 · 잡은 자리를 놓음)을 적어 둬요 — 새로고침 때 restoreGate 가 같은 차례로 다시 해요.
+ *  [그때까지 시간표를 짠 횟수(worlds 길이), 't' | 'r', 날짜, 좌석 번호, 시각, (놓은 자리가 다시 팔리는 시각)] */
+function logAct(a) {
+  acts.push([worlds.length, ...a]);
+}
+
 /** at 때 그 자리를 누가(나든 남이든) 가져갔다고 적어요. */
 function takeAt(b, i, at) {
   if (at < b.first[i]) {
     b.first[i] = at;
     if (b.rel[i] <= at) b.rel[i] = b.back[i] = Infinity;
     fullDirty[b.id] = true; // 다 팔리는 시각이 당겨졌을 수 있어요
+    logAct(['t', b.id, i, at]);
   } else if (at >= b.rel[i] && at < b.back[i]) {
     b.back[i] = at;
+    logAct(['t', b.id, i, at]);
   }
+}
+
+/** 좌석을 누르거나 잡아서 그 자리가 나갔어요(takeAt). 그게 그 날짜 일반석(휠체어석 포함) 마지막 빈자리였으면
+ *  남은 VIP 도 같이 나가요 — 일반석만 다 팔리고 VIP 가 남는 순간이 없게(12-04 밤 사용자: "vip는 엄청많이 남았는데 일반석만 다팔리는 이상한경우"). */
+function takeSeat(b, i, at) {
+  takeAt(b, i, at);
+  if (IS_VIP[i] === 1) return;
+  for (let k = 0; k < N; k++) if (IS_VIP[k] !== 1 && !soldNow(b, k, at)) return;
+  for (let k = 0; k < N; k++) if (IS_VIP[k] === 1 && !(b.first[k] <= at + 1)) takeAt(b, k, at + 1);
+}
+
+/** 잡았던 자리를 rel 때 놓고, back 때 다시 팔려요(놓은 자리가 잠깐 비어요). */
+function relAt(b, i, rel, back) {
+  b.rel[i] = rel;
+  b.back[i] = back;
+  logAct(['r', b.id, i, rel, back]);
+}
+
+/** 적어 둔 일 하나를 다시 해요(restoreGate). 이상한 값은 건너뛰어요. */
+function replayAct(a) {
+  if (!Array.isArray(a)) return;
+  const [, op, d, si, x, y] = a;
+  if (op === 'v') {
+    if (Number.isFinite(Number(x)) && viewedWorld !== worlds.length) {
+      viewAt(Number(x));
+      logAct(['v', '-', 0, Number(x)]);
+    }
+    return;
+  }
+  const b = book[d];
+  const i = Number(si);
+  if (!b || !Number.isInteger(i) || i < 0 || i >= N || !Number.isFinite(Number(x))) return;
+  if (op === 't') takeAt(b, i, Number(x));
+  else if (op === 'r' && Number.isFinite(Number(y))) relAt(b, i, Number(x), Number(y));
 }
 
 function countBetween(arr, a, z) {
@@ -475,7 +523,8 @@ function retime(t0, e) {
   worlds.push({ t0, e: enter, react: myReact });
   for (const d of DATE_IDS) {
     const b = book[d];
-    for (const g of ['vip', 'gen']) {
+    let genLast = -Infinity; // 그 날짜 일반석(휠체어석 포함)이 다 팔리는 시각 — VIP 는 이보다 먼저 다 팔려요
+    for (const g of ['gen', 'vip']) {
       const key = g === 'vip' ? 'vip' : 'general';
       const seq = sellOrder[d][g];
       const rr = createRng(`${seed}:world:${k}:${d}:${g}`);
@@ -492,18 +541,68 @@ function retime(t0, e) {
         b.first[i] = Math.max(t0 + 1, start + (enter - start) * ((j + rr.next()) / m) ** shape);
         b.rel[i] = b.back[i] = Infinity;
       }
-      const lucky = elig[key];
-      const span = (lucky ? Wd.tailL[key] : Wd.tailU[key]) * 1000;
-      const q = 1 / (lucky ? Wd.qL : Wd.qU);
+      // 들어간 뒤엔 붙는 판 · 떨어지는 판 모두 천천히(tailL) — 좌석 화면에 닿을 때 남은 자리가 판을 가리지 않고 확률 근처예요.
+      // 떨어지는 판은 좌석 화면을 처음 볼 때(seatView → viewAt)부터 빨리(tailU) 빠져요.
+      const span = Wd.tailL[key] * 1000;
+      const q = 1 / Wd.qL;
       for (let j = 0; j < keep; j++) {
         const i = un[m + j];
         b.first[i] = enter + 1 + span * (1 - (1 - (j + rr.next()) / keep) ** q);
         b.rel[i] = b.back[i] = Infinity;
       }
+      if (g === 'gen') {
+        for (let x = 0; x < seq.length; x++) if (b.first[seq[x]] > genLast) genLast = b.first[seq[x]];
+      } else {
+        // 다시 줄 서기를 여러 번 해서 꼬리가 새로 시작돼도 VIP 마지막 자리가 일반석 마지막 자리보다 늦게 팔리지 않게(12-04 밤 검토)
+        for (const i of un) if (b.first[i] >= genLast) b.first[i] = Math.max(t0 + 1, genLast - 1);
+      }
     }
     fullDirty[d] = true;
     saleTimes[d] = Float64Array.from(b.first.filter(Number.isFinite)).sort();
   }
+}
+
+/** 좌석 화면을 처음 본 때(t)부터, 떨어지는 판의 등급은 남은 자리가 tailU 초 안에 빠르게 다 팔려요(처음에 확 빠지고 외톨이 자리 몇 개가 끝까지).
+ *  붙는 판의 등급은 그대로예요. 팔리는 시각은 당기기만 해요(늦추지 않아요 — 예매율이 안 내려가요). VIP 는 일반석보다 먼저 다 팔려요. */
+function viewAt(t) {
+  const Wd = P.world;
+  viewedWorld = worlds.length;
+  if (!Wd) return;
+  for (const d of DATE_IDS) {
+    const b = book[d];
+    let genLast = -Infinity;
+    for (const g of ['gen', 'vip']) {
+      const key = g === 'vip' ? 'vip' : 'general';
+      const seq = sellOrder[d][g];
+      if (!doomedKey(key)) {
+        if (g === 'gen') for (const i of seq) if (b.first[i] > genLast) genLast = b.first[i];
+        continue;
+      }
+      const left = [];
+      for (const i of seq) if (b.first[i] > t) left.push(i);
+      const n = left.length;
+      const rr = createRng(`${seed}:view:${worlds.length}:${d}:${g}`);
+      const span = Wd.tailU[key] * 1000;
+      const q = 1 / Wd.qU;
+      for (let j = 0; j < n; j++) {
+        const i = left[j];
+        const at = t + 1 + span * (1 - (1 - (j + rr.next()) / n) ** q);
+        if (at < b.first[i]) b.first[i] = at;
+      }
+      if (g === 'gen') {
+        for (const i of seq) if (b.first[i] > genLast) genLast = b.first[i];
+      } else {
+        for (const i of left) if (b.first[i] >= genLast) b.first[i] = Math.max(t + 1, genLast - 1);
+      }
+    }
+    fullDirty[d] = true;
+    saleTimes[d] = Float64Array.from(b.first.filter(Number.isFinite)).sort();
+  }
+}
+
+/** 그 등급이 이번 판에 떨어지는 판인가(winGate). 대기열에 서기 전엔 false. */
+function doomedKey(key) {
+  return !!P.winGate && gateU != null && !elig[key];
 }
 
 function freeCount(dateId, from, to, t) {
@@ -590,7 +689,7 @@ function judge(dateId, i, tapAt, lag, stage = 'tap') {
   if (doomed(i)) {
     // 떨어지는 판의 등급: 누르면 늘 남이 먼저 잡아요(성공률 상한 — 몇 번을 눌러도 같아요). 그 자리는 그때부터 팔린 자리예요.
     const at = tapAt + grabRng.next() * Math.max(lag, 1);
-    takeAt(b, i, at);
+    takeSeat(b, i, at);
     return { ok: false, reason: 'taken', soldAt: at };
   }
   const pWin = winChance(i);
@@ -598,7 +697,7 @@ function judge(dateId, i, tapAt, lag, stage = 'tap') {
   const pLose = pWin != null ? 1 - pWin : grabOdds(dateId, i, tapAt, lag);
   if (grabRng.next() < pLose) {
     const at = tapAt + grabRng.next() * Math.max(lag, 1);
-    takeAt(b, i, at);
+    takeSeat(b, i, at);
     return { ok: false, reason: 'taken', soldAt: at };
   }
   return { ok: true, reason: 'ok', soldAt: nxt };
@@ -621,7 +720,7 @@ function steadyFree(dateId, b, i, t, before, keepMs) {
 
 function hold(dateId, seatId, decideAt) {
   for (const h of [...held]) if (h.dateId !== dateId || h.seatId !== seatId) sim.release(h.dateId, h.seatId, decideAt);
-  takeAt(book[dateId], seatIndex(seatId), decideAt); // 남은 자리에서 빠져요
+  takeSeat(book[dateId], seatIndex(seatId), decideAt); // 남은 자리에서 빠져요
   const holdUntil = deadline != null ? deadline : decideAt + P.holdSec * 1000;
   held = [{ dateId, seatId, at: decideAt, holdUntil }];
   return { ok: true, reason: 'ok', seats: [seatId], seatId, holdUntil };
@@ -643,6 +742,8 @@ export const sim = {
     fullDirty = {};
     sellOrder = {};
     worlds = [];
+    acts = [];
+    viewedWorld = -1;
     held = [];
     myReact = 1000;
     gateU = null;
@@ -719,6 +820,8 @@ export const sim = {
   joinQueue(lateMs, t, opts = {}) {
     need();
     const late = Math.max(0, Number(lateMs) || 0);
+    // 뽑기는 한 판에 한 번뿐이에요 — 이미 줄을 섰던 판(또는 되살린 판)이면 맨 뒤로 줄 서기와 같아요(12-04 밤 검토: 다시 부르면 떨어진 판이 다시 붙었어요)
+    if (gateU) return sim.joinEnd(Number.isFinite(t) ? t : openAt + Math.min(late, 36e5));
     myReact = Number.isFinite(opts.reactMs) ? Math.max(0, opts.reactMs) : late;
     const at = Number.isFinite(t) ? t : openAt + Math.min(late, 36e5);
     // 한 번만 뽑아 두 등급에 같이 써요 → VIP 가 되는 판은 일반석도 돼요(표에서 VIP 값 ≤ 일반석 값), 둘 중 하나라도 되는 판 = 일반석 값
@@ -735,27 +838,48 @@ export const sim = {
   /** 이번 판 자격 상태(새로고침해도 이어 가게 판 기록에 저장해요 — app.js saveLive). 아직 대기열에 안 섰으면 null.
    *  worlds: 판매 시간표를 새로 짠 기록 — restoreGate 가 똑같이 다시 짜서 새로고침 앞뒤 예매율이 같아요. */
   gateState() {
-    return gateU ? { u: { vip: gateU.vip, general: gateU.general }, react: myReact, worlds: worlds.map((w) => ({ ...w })) } : null;
+    return gateU ? { u: { vip: gateU.vip, general: gateU.general }, react: myReact, worlds: worlds.slice(0, WORLDS_MAX).map((w) => ({ ...w })), acts: acts.slice(-ACTS_MAX).map((a) => [...a]) } : null;
   },
 
   /** 저장해 둔 자격 상태를 되살려요(새로고침으로 sim.init 을 다시 한 뒤, joinEnd 전에). 12-04 검토: 안 하면 자격이 풀려 성공률이 76~100% 로 뛰어요.
-   *  g 가 없으면(누른 판인데 옛 기록) 자격 없음으로 쳐요. g.worlds 가 있으면 판매 시간표도 그때처럼 다시 짜요. */
+   *  g 가 없으면(누른 판인데 옛 기록) 자격 없음으로 쳐요. g.worlds · g.acts 가 있으면 판매 시간표와 '내가 바꾼 일'(누른 자리 · 놓은 자리)을
+   *  그때와 같은 차례로 다시 해요 → 새로고침 앞뒤 판 모습이 똑같아요(12-04 밤 검토: 눌러서 팔린 자리가 되살아나 예매율이 내려갔어요). */
   restoreGate(g) {
     need();
     const ok = g && g.u && Number.isFinite(Number(g.u.vip)) && Number.isFinite(Number(g.u.general));
     gateU = ok ? { vip: Number(g.u.vip), general: Number(g.u.general) } : { vip: 1, general: 1 };
     if (ok && Number.isFinite(Number(g.react))) myReact = Math.max(0, Number(g.react));
-    if (ok && Array.isArray(g.worlds)) {
+    if (ok) {
       const react = myReact;
-      for (const w of g.worlds.slice(0, 50)) {
+      const W = Array.isArray(g.worlds) ? g.worlds.slice(0, WORLDS_MAX) : [];
+      const A = Array.isArray(g.acts) ? g.acts.slice(-ACTS_MAX) : [];
+      let ai = 0;
+      // 시간표를 k 번째로 짜기 전에 있었던 일(적힌 k 가 지금 짠 횟수 이하)을 먼저 해요
+      const upTo = (k) => {
+        for (; ai < A.length && !(Number(Array.isArray(A[ai]) ? A[ai][0] : NaN) > k); ai++) replayAct(A[ai]);
+      };
+      for (const w of W) {
         if (!w || !Number.isFinite(Number(w.t0)) || !Number.isFinite(Number(w.e)) || !Number.isFinite(Number(w.react))) continue;
+        upTo(worlds.length);
         myReact = Math.max(0, Number(w.react));
         updateGate();
         retime(Number(w.t0), Number(w.e));
       }
+      upTo(Infinity);
       myReact = react;
     }
     updateGate();
+  },
+
+  /** 좌석 화면을 처음 봤어요(js/screens/seat.js 가 들어올 때 불러요). 떨어지는 판의 등급은 그때부터 남은 자리가 빨리 빠져요(viewAt).
+   *  시간표마다 한 번만 하고(같은 시간표에서 두 번째부터는 그대로), 내 차례가 오기 전이면 안 해요. 했으면 true. */
+  seatView(t) {
+    need();
+    const w = worlds[worlds.length - 1];
+    if (!P.world || !w || !Number.isFinite(t) || t < w.e || viewedWorld === worlds.length) return false;
+    viewAt(t);
+    logAct(['v', '-', 0, t]);
+    return true;
   },
 
   /** 이번 판에 그 등급을 잡을 수 있나(복사본) → { vip, general }. 대기열에 서기 전엔 둘 다 true. 시험·확인용이에요. */
@@ -997,8 +1121,7 @@ export const sim = {
     const b = book[dateId];
     const i = seatIndex(seatId);
     if (b && i >= 0) {
-      b.rel[i] = t;
-      b.back[i] = t + releaseRng.range(300, 4000);
+      relAt(b, i, t, t + releaseRng.range(300, 4000));
     }
     return true;
   },
