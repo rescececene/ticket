@@ -1,12 +1,52 @@
-// 휴대폰인가(12-04 사용자: "pc일때는 예매불가라고 팝업" · "실제로도 예매 시작 작업안되고").
-// 실제 예매는 모바일 앱에서만 돼요. 안드로이드·아이폰·아이패드(맥 글자 + 터치 2점 이상)면 휴대폰으로 쳐요.
-// 그 밖(윈도우·맥 데스크톱·리눅스·크롬북)은 PC 예요 — 터치 화면 노트북도 PC. 정보가 없으면 막지 않아요.
+// 휴대폰인가(12-04 사용자: "pc일때는 예매불가라고 팝업" · "실제로도 예매 시작 작업안되고"
+// · "모바일 페이지로 접속한다고해서 되면안되는데 막아야하는데").
+// 실제 예매는 모바일 앱에서만 돼요. 세 가지를 다 봐요.
+//   ① 글자(UA): 안드로이드·아이폰·아이패드(맥 글자 + 터치 2점 이상)여야 해요. 윈도우·맥 데스크톱·리눅스·크롬북은 PC.
+//   ② 터치: 휴대폰 글자인데 터치가 0점이면 PC 의 '모바일 보기'(맥 사파리 반응형 보기 등)예요.
+//   ③ 그래픽 칩: '모바일 보기'(개발자 도구)는 글자·터치·화면 크기를 바꿔도 그래픽 칩 이름은 PC 그대로예요
+//      (NVIDIA·Intel·Radeon·Direct3D·Apple M1(Metal)·SwiftShader …). 진짜 폰은 Apple GPU·Adreno·Mali 등.
+// 정보가 없으면(글자 없음·그래픽 칩을 못 읽음) 막지 않아요. 확장 프로그램으로 칩 이름까지 속이면 뚫릴 수 있어요(받아들임).
 
-/** nav: navigator 모양({ userAgent, maxTouchPoints }). 휴대폰(또는 태블릿)이면 true. */
-export function isPhoneLike(nav = typeof navigator !== 'undefined' ? navigator : null) {
+const MOBILE_GPU = /Adreno|Mali|PowerVR|Apple GPU|Xclipse|Immortalis|Maleoon|Vivante/i;
+const DESKTOP_GPU = /Direct3D|D3D1[01]|NVIDIA|GeForce|Quadro|Radeon|\bAMD\b|Intel|Iris|Metal Renderer|Apple M\d|llvmpipe|SwiftShader|Mesa|Microsoft Basic Render/i;
+
+/** 그래픽 칩 이름이 PC 것인가. 비었거나 모바일 칩이면 false. */
+export function gpuLooksDesktop(name) {
+  const s = typeof name === 'string' ? name : '';
+  if (!s) return false;
+  if (MOBILE_GPU.test(s)) return false;
+  return DESKTOP_GPU.test(s);
+}
+
+let gpuCache = null;
+/** 이 기기의 그래픽 칩 이름(WebGL). 못 읽으면 ''. 한 번만 읽어요. */
+export function readGpu() {
+  if (gpuCache != null) return gpuCache;
+  gpuCache = '';
+  try {
+    if (typeof document === 'undefined') return gpuCache;
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+    if (!gl) return gpuCache;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    gpuCache = String((ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || '');
+    const lose = gl.getExtension('WEBGL_lose_context');
+    if (lose) lose.loseContext();
+  } catch {
+    gpuCache = '';
+  }
+  return gpuCache;
+}
+
+/** nav: navigator 모양({ userAgent, maxTouchPoints }), env: { gpu?: 그래픽 칩 이름, skipGpu?: true 면 칩은 안 봄(로컬 시험) }.
+ *  휴대폰(또는 태블릿)이면 true. */
+export function isPhoneLike(nav = typeof navigator !== 'undefined' ? navigator : null, env = {}) {
   const ua = nav && typeof nav.userAgent === 'string' ? nav.userAgent : '';
   if (!ua) return true;
-  if (/Android|iPhone|iPad|iPod/i.test(ua)) return true;
-  if (/Macintosh/i.test(ua) && Number(nav.maxTouchPoints) > 1) return true;
-  return false;
+  const touch = Number(nav.maxTouchPoints);
+  const phoneUa = /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && touch > 1);
+  if (!phoneUa) return false;
+  if (Number.isFinite(touch) && touch <= 0) return false;
+  const gpu = env && 'gpu' in env ? env.gpu : env && env.skipGpu ? '' : readGpu();
+  return !gpuLooksDesktop(gpu);
 }
