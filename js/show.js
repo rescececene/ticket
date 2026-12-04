@@ -1,5 +1,48 @@
-// 공연 정보예요. 실제 정보만 적어요: 공연 이름·날짜·장소·좌석 배치도·등급(VIP·일반·휠체어)·가격·1인 1매.
-// 발표 안 된 것(공연 시간·예매 오픈 일시)은 '미정'이에요. 여기 없는 사실을 화면에 지어내지 않아요.
+// 공연 정보예요. 실제 정보만 적어요: 공연 이름·날짜·장소·좌석 배치도·등급(VIP·일반·휠체어)·가격·1인 1매·예매 오픈 일시.
+// 발표 안 된 것(공연 시간)은 '미정'이에요. 여기 없는 사실을 화면에 지어내지 않아요.
+
+// ── 판 안에서 보이는 시각(12-04 사용자: "시간도 진짜처럼 12월 10일(목) 오후 8시 인것처럼 해줘") ──
+// 오픈 시각(연습 시작 + 10초)이 화면에서는 실제 선예매 오픈 2026-12-10 20:00:00(한국 시간)처럼 보여요.
+// 보여 주기만 바꿔요 — 안쪽 계산·순위 서버·새로고침 이어 가기는 실제 시계 그대로예요.
+// 결과 이미지·기록의 날짜(resultcard.js · board.js)도 실제 날짜 그대로예요.
+
+/** 시트 글·유의사항에 보이는 오픈 일시. kstText(SHOW_OPEN_KST) 와 같아야 해요. */
+export const SHOW_OPEN_LABEL = '12월 10일 오후 8시';
+
+/** 실제 선예매 오픈 = 2026-12-10 20:00:00 한국 시간(= 11:00 UTC), ms. */
+export const SHOW_OPEN_KST = Date.UTC(2026, 11, 10, 11, 0, 0);
+
+/** 판 안의 시각 t(ms, 연습 시계) → 화면에 보일 시각(ms). 오픈 순간(openAt)이 SHOW_OPEN_KST 가 돼요. */
+export function shownTime(t, openAt) {
+  return SHOW_OPEN_KST + (Number(t) - Number(openAt));
+}
+
+const KST_OFFSET_MS = 9 * 3600 * 1000; // 한국은 서머타임이 없어서 늘 UTC+9 예요
+const DOW = '일월화수목금토';
+
+/** 시각(ms) → 한국 시간 조각 { y, mo, d, dow, h, m, s, ms }. 기기 시간대와 상관없어요(뉴욕 폰도 한국 시각). */
+export function kstParts(ms) {
+  const d = new Date(Number(ms) + KST_OFFSET_MS);
+  return {
+    y: d.getUTCFullYear(),
+    mo: d.getUTCMonth() + 1,
+    d: d.getUTCDate(),
+    dow: DOW[d.getUTCDay()],
+    h: d.getUTCHours(),
+    m: d.getUTCMinutes(),
+    s: d.getUTCSeconds(),
+    ms: d.getUTCMilliseconds(),
+  };
+}
+
+/** 시각(ms) → 한국 시간 글 "12월 10일 오후 8시"(분·초가 있으면 "오후 8시 1분 5초", 초만 0이면 "오후 8시 1분"). */
+export function kstText(ms) {
+  const p = kstParts(ms);
+  let t = `${p.mo}월 ${p.d}일 ${p.h < 12 ? '오전' : '오후'} ${p.h % 12 === 0 ? 12 : p.h % 12}시`;
+  if (p.m || p.s) t += ` ${p.m}분`;
+  if (p.s) t += ` ${p.s}초`;
+  return t;
+}
 
 export const SHOW = Object.freeze({
   title: '2027 아이돌 컨텐츠 갤러리 콘서트 [겨울 : 눈송이] 인 서울',
@@ -10,7 +53,7 @@ export const SHOW = Object.freeze({
   time: '미정', // 공연 시간 — 발표 전
   round: '1회', // 회차 줄에 보일 이름(공연 시간이 발표 전이라 시간 대신)
   month: '2027.02', // 날짜 화면 달력 위 글자
-  openDate: '미정', // 예매 오픈 일시 — 발표 전(12월 중)
+  openDate: '12월 10일(목) 오후 8시', // 예매(선예매) 오픈 일시 — 실제 공지 그대로(유의사항 끝 줄과 같아요)
   limit: '1인 1매', // 실제 예매 규칙
   priceNote: '※ 휠체어석 등급별 가격도 일반 좌석과 동일합니다.', // 공식 가격표 아래 글 그대로
   dates: Object.freeze([
@@ -31,7 +74,7 @@ export const GRADES = Object.freeze({
 /** 처음·결과 화면에만 쓰는 안내 글(해요체). 흐름 화면에는 설명 글을 넣지 않아요(실제 앱처럼). */
 export const NOTES = Object.freeze({
   practice: '진짜 예매가 아니라 연습이에요. 결제나 개인정보 입력은 전혀 없어요.',
-  unknown: '공연 시간과 예매 오픈 일시는 아직 발표 전이라 미정이에요.',
+  unknown: '공연 시간은 아직 발표 전이라 미정이에요.',
 });
 
 /** 난이도(화면에는 안 보이는 내부 설정). 사람에게 보이는 건 지옥 하나뿐이에요. 숫자는 sim.js 의 PARAMS. */

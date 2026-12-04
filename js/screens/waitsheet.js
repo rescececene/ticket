@@ -1,14 +1,15 @@
 // 오픈 전 '예매 대기' 시트(설계서 맨 앞 8번) — 공연 상세 위로 아래에서 올라오는 시트예요.
 //   제목 "예매 대기" + 오른쪽 위 X
-//   "M월 D일 오후 h시 m분 s초부터 티켓 예매가 시작됩니다."
-//   "티켓 예매까지 00:10 남았습니다."(mm:ss 만 파랑 굵게, 0 이면 00:00)
+//   "12월 10일 오후 8시부터 티켓 예매가 시작됩니다."(show.js 의 SHOW_OPEN_LABEL — 실제 선예매 오픈처럼 보여요,
+//     12-04 사용자: "시간도 진짜처럼 12월 10일(목) 오후 8시 인것처럼 해줘". 기기 시간대·연습 시작 시각과 상관없어요)
+//   "티켓 예매까지 00:10 남았습니다."(mm:ss 만 파랑 굵게, 0 이면 00:00 — 남은 시간은 실제 시계로 그대로 재요)
 //   흰 상자 안 글머리표 두 줄, 맨 아래 넓은 "티켓 예매하기"(꺼짐 = 회색·안 눌림, 켜짐 = 보라)
 // 꾸밈은 css/waitsheet.css(이름은 ws- 로 시작). 이 파일이 처음 불릴 때 <link> 를 한 번만 붙여요(?v= 그대로).
 // 붙이는 법은 docs/waitsheet-notes.md 에 있어요.
 //
 // mountWaitSheet(root, opts) → { setReady(bool), open(), close(), isOpen(), destroy(), el, say(글) }
 //   root       시트를 넣을 요소(보통 #screen). 시트는 화면에 고정돼서 휴대폰 틀을 덮어요.
-//   openAt     오픈 시각(ms, 연습 시계 기준) — 글과 남은 시간을 여기서 만들어요
+//   openAt     오픈 시각(ms, 연습 시계 기준) — 남은 시간을 여기서 재요(보이는 오픈 일시 글은 늘 SHOW_OPEN_LABEL)
 //   clock      ctx.clock(없으면 js/clock.js). now()·eventTime() 을 써서 ?fast=N 이 먹어요.
 //   onTap(info) 살아난 "티켓 예매하기"를 누르면 불러요.
 //              info = { tapAt, firedAt, lagMs, readyAt, source: 'sheet' }
@@ -24,6 +25,7 @@
 //   단추: 꺼짐 = disabled, 켜짐 = .is-ready
 
 import { clock as baseClock } from '../clock.js';
+import { SHOW_OPEN_LABEL } from '../show.js';
 
 const CSS_ID = 'waitsheet-css';
 let cssReady = null;
@@ -80,18 +82,6 @@ function closeIcon() {
   const s = svgEl('svg', { viewBox: '0 0 24 24', width: 24, height: 24, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'aria-hidden': 'true', focusable: 'false' });
   s.append(svgEl('path', { d: 'M5 5l14 14M19 5 5 19' }));
   return s;
-}
-
-/** 오픈 시각 → "11월 26일 오후 9시 31분 47초"(0분 0초면 "오후 7시", 0초면 "오후 9시 31분"). */
-export function openAtText(ms) {
-  const d = new Date(ms);
-  const h = d.getHours();
-  const m = d.getMinutes();
-  const s = d.getSeconds();
-  let t = `${d.getMonth() + 1}월 ${d.getDate()}일 ${h < 12 ? '오전' : '오후'} ${h % 12 === 0 ? 12 : h % 12}시`;
-  if (m || s) t += ` ${m}분`;
-  if (s) t += ` ${s}초`;
-  return t;
 }
 
 /** 남은 ms → "mm:ss"(올림, 0 아래는 00:00). */
@@ -152,7 +142,8 @@ export function mountWaitSheet(root, opts = {}) {
   const head = el('div', 'ws-head');
   head.append(title, x);
 
-  const when = el('p', 'ws-when', `${openAtText(openAt)}부터 티켓 예매가 시작됩니다.`);
+  // 예전엔 실제 시각+10초("11월 26일 오후 9시 31분 47초")였어요. 이제 실제 선예매 오픈처럼 고정이에요(12-04)
+  const when = el('p', 'ws-when', `${SHOW_OPEN_LABEL}부터 티켓 예매가 시작됩니다.`);
   const count = el('b', 'ws-count', leftText(openAt - clk.now()));
   count.dataset.test = 'wait-count';
   const left = el('p', 'ws-left');
