@@ -110,8 +110,8 @@ export function mountWaitSheet(root, opts = {}) {
   const isAgreed = typeof opts.isAgreed === 'function' ? opts.isAgreed : () => true;
   const signal = opts.signal || null;
   const tap = typeof opts.tap === 'function' ? opts.tap : null;
-  const onEarlyTap = typeof opts.onEarlyTap === 'function' ? opts.onEarlyTap : null; // 켜지기 전에 누르면(연타 세기)
-  const acceptTap = typeof opts.acceptTap === 'function' ? opts.acceptTap : () => true; // 연타 잠금 중이면 false
+  // 누를 때마다(켜지기 전·후 모두, 렉 없이 바로) 누른 때를 알려요 — open.js 가 '마지막 누름'을 골라요(12-04 광클 허용)
+  const onRawTap = typeof opts.onRawTap === 'function' ? opts.onRawTap : null;
   const eventTime = (ev) => (typeof clk.eventTime === 'function' ? clk.eventTime(ev) : clk.now());
 
   const ac = new AbortController(); // 이 시트가 단 이벤트를 한 번에 떼요
@@ -120,7 +120,6 @@ export function mountWaitSheet(root, opts = {}) {
   let opened = false;
   let ready = false;
   let readyAt = null; // 단추가 살아난 때(연습 시계)
-  let firstTapAt = null; // 살아난 뒤 처음 누른 때(렉 없이 바로 적어요)
   let raf = 0;
   let hideTimer = 0;
   let snackTimer = 0;
@@ -168,7 +167,8 @@ export function mountWaitSheet(root, opts = {}) {
   const btn = el('button', 'ws-book', '티켓 예매하기');
   btn.type = 'button';
   btn.dataset.test = 'wait-book';
-  btn.setAttribute('aria-disabled', 'true'); // 꺼져도 눌림은 받아요(연타를 세려고). 넘어가지는 않아요
+  btn.setAttribute('aria-disabled', 'true'); // 꺼져도 눌림은 받아요(광클). 넘어가지는 않아요
+  btn.dataset.mash = 'last'; // 광클해도 렉이 더 늘지 않아요(대가는 마지막 누름 기준 순번 — chaos.js wrapTap)
   btn.classList.add('is-off');
   const foot = el('div', 'ws-foot');
   foot.append(snack, btn);
@@ -254,13 +254,7 @@ export function mountWaitSheet(root, opts = {}) {
     btn.setAttribute('aria-disabled', on ? 'false' : 'true');
     btn.classList.toggle('is-off', !on);
     btn.classList.toggle('is-ready', on);
-    if (on) {
-      readyAt = clk.now();
-      firstTapAt = null;
-    } else {
-      readyAt = null;
-      firstTapAt = null;
-    }
+    readyAt = on ? clk.now() : null;
   }
 
   function destroy() {
@@ -285,30 +279,27 @@ export function mountWaitSheet(root, opts = {}) {
   on(back, 'touchmove', (ev) => ev.preventDefault());
   on(back, 'wheel', (ev) => ev.preventDefault());
 
-  // 1) 렉 없이 바로: 처음 누른 때를 적고, 동의가 풀려 있으면 안내만 띄워요(이 순서가 렉 있는 누름보다 먼저예요)
+  // 1) 렉 없이 바로: 누른 때를 알리고(광클 기록), 동의가 풀려 있으면 안내만 띄워요(이 순서가 렉 있는 누름보다 먼저예요)
   on(btn, 'click', (ev) => {
-    if (!ready || !opened) {
+    if (!opened) {
       blocked.add(ev);
-      if (opened && !ready && onEarlyTap) onEarlyTap(eventTime(ev));
       return;
     }
-    if (!isAgreed()) {
+    if (ready && !isAgreed()) {
       blocked.add(ev);
       say(NEED_AGREE);
       return;
     }
-    const at = eventTime(ev);
-    if (firstTapAt == null && readyAt != null && at >= readyAt && acceptTap(at)) firstTapAt = at;
+    if (onRawTap) onRawTap(eventTime(ev));
+    if (!ready) blocked.add(ev);
   });
 
-  // 2) 실제로 넘어가는 누름(ctx.tap 을 주면 렉이 걸려요)
+  // 2) 실제로 넘어가는 누름(ctx.tap 을 주면 렉이 걸려요). 순번 기준 누름은 open.js 가 마지막 누름으로 골라요.
   const handle = (ev, info) => {
     if (dead || (ev && blocked.has(ev)) || !ready || !onTap) return undefined;
-    const raw = info && Number.isFinite(info.tapAt) ? info.tapAt : eventTime(ev);
-    if (!acceptTap(raw)) return undefined; // 연타 잠금 중
-    const tapAt = firstTapAt != null && firstTapAt <= raw ? firstTapAt : raw;
+    const tapAt = info && Number.isFinite(info.tapAt) ? info.tapAt : eventTime(ev);
     const firedAt = info && Number.isFinite(info.firedAt) ? info.firedAt : clk.now();
-    return onTap({ tapAt, firedAt, lagMs: Math.max(0, firedAt - raw), readyAt, source: 'sheet' });
+    return onTap({ tapAt, firedAt, lagMs: Math.max(0, firedAt - tapAt), readyAt, source: 'sheet' });
   };
   if (tap) offTap = tap(btn, handle) || null;
   else on(btn, 'click', (ev) => handle(ev, null));

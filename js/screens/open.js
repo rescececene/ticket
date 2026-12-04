@@ -31,6 +31,7 @@
 
 import { runEntryTransition, entryDurations, clearEntry } from './entry.js';
 import { mountWaitSheet } from './waitsheet.js';
+import { createTapLog } from '../taps.js';
 import { makeAgree } from './agree.js';
 
 // ── 보라 수채 그림 ────────────────────────────────────────────
@@ -177,15 +178,6 @@ const GUARD_REACT_MS = 280; // 반응 0.25초 + 측정 오차 30ms(11-26 난이�
 // 열린 때로 쳐서 예전과 같아요. 그보다 늦게 그려졌으면(새로고침·다른 앱에 가 있음·느린 폰 멈칫) 서버가 연 때예요.
 // 0 으로 하면 언제나 서버가 연 때예요.
 const FRAME_GRACE_MS = 17;
-const SPAM_WINDOW_MS = 1000; // 켜지기 전 이 시간 안에
-const SPAM_LOCK_MS = 2000; // 두 번 넘게 누르면 이만큼 잠가요
-const SPAM_TITLE = '연타는 막아 뒀어요';
-// 11-27 사용자: "실제로는 가능하지만 정석 예매로 모래주머니 효과라고 해 줘, 잘 말을 풀어서 설명해 줘"
-const SPAM_TEXT = [
-  '실제 예매에선 연타해도 되지만,',
-  '여기선 정석대로 한 번만 눌러야 해요.',
-  '실전을 위한 모래주머니예요!',
-].join(String.fromCharCode(10)); // 줄바꿈으로 이어요
 // 대기 시간이 이 안이면 대기 화면 없이 바로 날짜 화면(설계서 ★★★ 5번 ③)
 const SKIP_QUEUE_MS = 3000;
 
@@ -318,8 +310,7 @@ export default {
       tap: ctx.tap, // 시트 단추도 렉 있는 누름(chaos.js 가 '먹통'으로 봐요)
       isAgreed: agree.isAgreed,
       onTap: (info) => press(info),
-      onEarlyTap: (at) => earlyTap(at),
-      acceptTap: (at) => at >= spamUntil,
+      onRawTap: (at) => taps.note(at),
       open: clock.now() < s.openAt,
     });
 
@@ -392,35 +383,16 @@ export default {
       if (t < s.openAt) sheet.open(); // 오픈 전에 다시 받은 화면은 시트가 다시 떠요(오픈 뒤엔 안 떠요)
     });
 
-    // 단추가 살아난 뒤 처음 누른 때(렉 없이 바로 적어요). 렉으로 첫 터치가 무시되거나 늦게 먹혀도 내 반응은 이때까지예요.
-    // ctx.tap 보다 먼저 달아서(같은 click) 렉이 꺼져 있을 때도 이게 먼저 돌아요.
-    let firstTapAt = null;
+    // 광클 허용 · 마지막 누름 기준(12-04 사용자: "실제처럼 광클가능하게" · "마지막누름으로", NOL "연타시 마지막 터치로 대기번호")
+    // 아래 띠·시트 단추의 모든 누름을 렉 없이 바로 적어요(ctx.tap 보다 먼저 달아서 같은 click 에서 먼저 돌아요).
+    // 누름이 처리되는 순간(firedAt)까지, 켜진 뒤 누른 것 가운데 마지막이 내 반응이에요(js/taps.js).
+    // 렉으로 첫 터치가 버려져 다시 눌렀거나, '먹통' 동안 또 눌렀으면 그 마지막 누름이 기준이라 손해예요(실전처럼).
+    const taps = createTapLog();
+    book.dataset.mash = 'last'; // 광클해도 chaos 가 렉을 더 늘리지 않아요(대가는 순번 하나로)
     ctx.on(book, 'click', (ev) => {
-      if (firstTapAt != null || openedAt == null || pressed || reloading || !agree.isAgreed()) return;
-      const at = clock.eventTime(ev);
-      if (at >= openedAt && at >= spamUntil) firstTapAt = at;
+      if (pressed || reloading || !agree.isAgreed()) return;
+      taps.note(clock.eventTime(ev));
     });
-
-    // 연타 막기(11-26 사용자: "연타 시 오류 뜨게 해 줘, 한 번만 클릭해야 되도록")
-    // 단추가 켜지기 전 1초 안에 두 번 넘게 누르면 오류 창이 뜨고, 2초(창을 닫은 뒤 0.7초 더) 동안은 눌러도 안 먹어요.
-    let earlyTaps = [];
-    let spamUntil = 0;
-    let spamOpen = false;
-    function earlyTap(at) {
-      if (pressed || spamOpen) return;
-      earlyTaps = earlyTaps.filter((x) => at - x <= SPAM_WINDOW_MS);
-      earlyTaps.push(at);
-      if (earlyTaps.length < 2) return;
-      spamOpen = true;
-      spamUntil = clock.now() + SPAM_LOCK_MS;
-      earlyTaps = [];
-      ctx.bump('spam');
-      ctx.log({ spam: true });
-      Promise.resolve(ctx.alert(SPAM_TEXT, { title: SPAM_TITLE })).finally(() => {
-        spamOpen = false;
-        spamUntil = Math.max(spamUntil, clock.now() + 700);
-      });
-    }
 
     // 아래 띠 [예매하기]
     ctx.tap(book, (ev, info) => {
@@ -428,8 +400,6 @@ export default {
       const openAtTap = openedAt != null && info.tapAt >= openedAt;
       if (!openAtTap) {
         ctx.bump('earlyTaps');
-        earlyTap(info.tapAt);
-        if (spamOpen) return;
         if (clock.now() < s.openAt) sheet.open(); // 오픈 전: X 로 닫았던 '예매 대기' 시트가 다시 떠요
         else say('예매 오픈 전입니다.'); // 정각은 지났는데 아직 회색(늦게 열림·먹통)
         return;
@@ -438,23 +408,24 @@ export default {
         say('필수 항목에 동의해주세요.');
         return;
       }
-      const tapAt = firstTapAt != null && firstTapAt <= info.tapAt ? firstTapAt : info.tapAt;
-      press({ ...info, tapAt, source: 'dock' });
+      press({ ...info, source: 'dock' });
     });
 
-    // 시트 "티켓 예매하기"와 아래 띠 [예매하기]가 같이 쓰는 처리(반응 = 살아난 순간 → 처음 누른 순간)
+    // 시트 "티켓 예매하기"와 아래 띠 [예매하기]가 같이 쓰는 처리(반응 = 살아난 순간 → 처리 전 마지막 누름)
     function press(info) {
       if (pressed || reloading || openedAt == null || !(info.tapAt >= openedAt)) return;
-      if (spamOpen || info.tapAt < spamUntil) return; // 연타 잠금 중
       pressed = true;
       book.classList.add('is-wait');
+      const firedAt = Number.isFinite(info.firedAt) ? info.firedAt : clock.now();
+      const last = taps.counted(openedAt, Math.max(firedAt, info.tapAt));
+      const tapAt = last ? last.at : info.tapAt;
       // 대기 순번용 늦음 = 내 반응 + min(0.3초, 0.15 × 단추가 늦게 열린 시간) + 통신 0~0.1초(위 설명)
-      const reactMs = Math.round(Math.max(0, info.tapAt - openedAt));
+      const reactMs = Math.round(Math.max(0, tapAt - openedAt));
       const btnLateMs = Math.round(Math.max(0, openedAt - s.openAt));
       const netMs = Math.round(ctx.rng.range(0, NET_MAX_MS));
       const rankLateMs = reactMs + Math.min(BTN_CAP_MS, Math.round(BTN_SHARE * btnLateMs)) + netMs;
-      s.openInfo = { btnLateMs, reactMs, netMs };
-      ctx.log({ lateMs: reactMs, reactMs, btnLateMs, netMs, rankLateMs, lagMs: info.lagMs, via: info.source });
+      s.openInfo = { btnLateMs, reactMs, netMs, taps: last ? last.taps : 1 };
+      ctx.log({ lateMs: reactMs, reactMs, btnLateMs, netMs, rankLateMs, lagMs: info.lagMs, via: info.source, taps: last ? last.taps : 1 });
       // 서버가 받은 때는 단추가 반응한 때(firedAt)예요. 반응이 GUARD_REACT_MS 안이면 보장(들어갈 때 남은 자리가 있게).
       s.ticket = ctx.sim.joinQueue(rankLateMs, info.firedAt, { guard: reactMs <= GUARD_REACT_MS });
       s.log.queue.rank = s.ticket.rank;

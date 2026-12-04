@@ -830,8 +830,9 @@ export const chaos = {
       }
       const t = T();
       if (inflight) {
-        // 연타: 먹히지 않고 앞 누름만 조금 더 늦어져요(한 번 누름에 cap 까지)
-        if (pend && t.mash && pend.extra < pend.cap) {
+        // 연타: 먹히지 않고 앞 누름만 조금 더 늦어져요(한 번 누름에 cap 까지).
+        // 단, data-mash="last" 단추([예매하기]·시트 — 12-04 광클 허용)는 안 늘려요: 대가는 '마지막 누름' 기준 순번 하나예요(open.js).
+        if (pend && t.mash && pend.extra < pend.cap && target.dataset?.mash !== 'last') {
           const add = Math.min(tier('mash', t.mash), pend.cap - pend.extra);
           pend.until += add;
           pend.extra += add;
