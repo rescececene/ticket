@@ -5,7 +5,6 @@
 //   등급 단추 [data-test="grade"][data-grade="vip|general"], 구역 단추 [data-test="zone-chip"][data-zone="첫 조각 id"].
 // 막지 않기(설계서 ★★★ 3): 남은 자리가 0으로 보여도 회색으로 막거나 '좌석이 없다'는 창을 띄우지 않고 언제나 좌석 배치도로 들어가요.
 //   구역은 늘 공식 등급색이에요(실제 앱은 잔여석 안내를 안 해요). 매진 안내는 좌석 화면이 해요("매진되었습니다." → 결과).
-// 보장: 보장 판(session.ticket.guard — 기준 반응은 open.js 가 정해요, 설계서 ★★★ 0번: 0.35초 안)이면 들어올 때 sim.ensureLeft 로 그 날짜에 진짜 남은 자리를 채워 둬요.
 // 렉: 배치도는 회색 테두리만 먼저 보이고 chaos.reactionDelay('paint') 뒤에 칠해져요(극한 4). 칠해지기 전엔 배치도·구역 단추를 눌러도 반응이 없어요.
 //   '터치 안 됨'으로 멈춰 있으면 칠하기는 멈춤이 풀린 뒤부터예요(두 렉이 겹쳐 두 번 빠지지 않게).
 // 작은 폰: 등급 단추를 눌러 생긴 구역 단추 줄이 화면 밖이면 부드럽게 내려서 보여 줘요(등급 단추를 눌렀을 때만).
@@ -27,8 +26,6 @@ export default {
     const date = ctx.dateById(s.date) || ctx.show.dates[0];
     if (!s.date) s.date = date.id;
     const C = hall.MAP_COLORS;
-    // 보장: 보장 판(session.ticket.guard)이고 새로고침·뒤로 가기를 안 했으면 그 날짜에 진짜 남은 자리가 있게(없으면 풀린 표로 채워요)
-    if (s.ticket && s.ticket.guard) sim.ensureLeft(s.date, ctx.clock.now());
 
     let grade = null; // 고른 등급(없으면 모두 진하게)
     let painted = false;

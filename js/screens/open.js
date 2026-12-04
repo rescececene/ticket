@@ -15,17 +15,20 @@
 //   누르면 → sim.joinQueue → session.ticket → ① 이동 화면 → ② 불러오기 화면(entry.js, 설계서 ★★★ 5번)
 //     → 대기 시간(처음 앞 사람 수 ÷ 초당 빠지는 수)이 3초 이하면 'date', 아니면 'queue'. 렉 기록('unlock'·'stuck')은 chaos 가 적어요.
 //     ①② 렉: chaos.reactionDelay('entryStall')(① 막대 멈칫) · ('entryLoad')(② 더 걸림). ①②에 머문 시간은 순번을 안 바꿔요.
-//   대기 순번용 늦음(설계서 ★★★ 2번) = 내 반응 + min(0.3초, 0.15 × 단추가 늦게 열린 시간) + 통신 0~0.1초
-//     - 내 반응(reactMs): 서버가 내 단추를 연 때(openedAt) 뒤 처음 누르기까지. 렉으로 첫 터치가 무시돼도 처음 누른 때로 쳐요.
+//   대기 순번용 늦음(설계서 ★★★ 2번) = 내 반응 + min(0.3초, 0.15 × 단추가 늦게 열린 시간) + 통신
+//     - 내 반응(reactMs): 서버가 내 단추를 연 때(openedAt) 뒤, 누름이 처리되기 전 마지막 누름까지(12-04 광클 허용 · js/taps.js).
 //       openedAt = 정각 + chaos 'unlock' 지연(unlockAt). 화면이 그보다 늦게 그려졌어도(새로고침·다른 앱에 가 있었음·느린 폰)
 //       unlockAt 이라 그 시간은 내 반응에 들어가요. 먹통('새로고침해야 열림')은 ↻·새로고침으로 푼 순간, 저절로 풀렸으면 그 시각.
 //       unlockAt·openedAt 은 session.log.open 에 적어 두고 새로고침 뒤에도 그대로 써요.
 //     - 단추가 늦게 열린 시간(btnLateMs): 공식 오픈 시각 → 서버가 내 단추를 연 때('새로고침해야 열림'도 여기에 들어가요).
 //       다른 사람들도 비슷하게 겪어서 일부(15%, 많아야 0.3초)만 쳐요.
 //     - 하얀 화면·로딩·단추가 늦게 먹힌 시간은 누른 뒤의 일이라 넣지 않아요.
-//   남기는 것: session.openInfo = { btnLateMs, reactMs, netMs } (결과 화면 '버튼 늦게 열림'·'내 반응'),
-//     session.log.open = { lateMs(= 내 반응), reactMs, btnLateMs, netMs, rankLateMs, lagMs, unlockAt, openedAt, stuckUntil }.
-//   보장: 내 반응이 0.35초 안이면(설계서 ★★★ 0번) joinQueue(…, { guard: true }) — 들어갈 때 남은 자리가 있게 순번을 묶어요(sim.js).
+//     - 통신(netMs): 이 폰의 실제 편도(12-04 사용자: "네트워크 지연 이런거 다 고려할수있나" · "lte, wifi 속도"). 오픈 전 카운트다운 동안
+//       순위 서버 /ping 을 5번 재서 가운데 왕복 ÷ 2(js/netprobe.js → session.log.open.netProbeMs, netSource 'probe').
+//       순위 기록을 보내는 판에서만 재요. 못 쟀으면(로컬 시험·다 실패·아직 재는 중) 예전처럼 0~0.1초 무작위(netSource 'random').
+//   남기는 것: session.openInfo = { btnLateMs, reactMs, netMs, netSource } (결과 화면 '버튼 늦게 열림'·'내 반응' · 대기 화면 '통신'),
+//     session.log.open = { lateMs(= 내 반응), reactMs, btnLateMs, netMs, netSource, netProbeMs, rankLateMs, lagMs, unlockAt, openedAt, stuckUntil }.
+//   보장은 없어요(12-04 사용자). 내 반응(켜진 뒤 마지막 누름)은 순번에만 들어가요.
 //
 // 다른 화면도 쓰는 것: export function bloom(svg, opts) — 보라 수채 그림(SVG). 처음 화면·대기열 아래 띠가 같이 써요.
 
@@ -33,6 +36,7 @@ import { runEntryTransition, entryDurations, clearEntry } from './entry.js';
 import { mountWaitSheet } from './waitsheet.js';
 import { createTapLog } from '../taps.js';
 import { makeAgree } from './agree.js';
+import { probeNet, pingUrl } from '../netprobe.js';
 
 // ── 보라 수채 그림 ────────────────────────────────────────────
 let artNo = 0;
@@ -170,10 +174,11 @@ const DEFAULT_TAB = 1; // 가격 정보(사용자가 보낸 화면 그대로)
 // 대기 순번용 늦음(설계서 ★★★ 2번)
 const BTN_SHARE = 0.15; // 단추가 늦게 열린 시간 가운데 내 늦음으로 치는 몫
 const BTN_CAP_MS = 300; // 그 몫의 최대
-const NET_MAX_MS = 100; // 통신 0~0.1초
-// 내 반응이 이 안이면 보장(들어갈 때 남은 자리가 있게). '0.35초 안'(설계서 ★★★ 0번)에 단추가 화면에 그려지기까지 한 장(약 16ms)과
-// 터치가 들어오는 시간을 조금(30ms) 봐줘요(0.35초에 딱 맞춰 누른 사람이 재는 오차로 빠지지 않게).
-const GUARD_REACT_MS = 280; // 반응 0.25초 + 측정 오차 30ms(11-26 난이도 올림: 0.35초 → 0.25초)
+// 12-04(0.01초 단위로 갈리는 지옥): 보통 늦음(0.8초)까지는 모두가 겪는 거라 순번에 안 쳐요. 그보다 늦게 열린 만큼만 몫(15%)을 쳐요.
+const BTN_FREE_MS = 800;
+const NET_MAX_MS = 100; // 통신을 못 쟀을 때 0~0.1초 무작위(잰 값은 js/netprobe.js)
+// 12-04: 통신은 보통(편도 0.04초)과의 차이만 순번에 쳐요 — 와이파이가 빠르면 조금 앞, LTE 가 느리면 조금 뒤(tests/calibrate.mjs 와 같게)
+const NET_TYPICAL_MS = 40;
 // 화면 그림 한 장(60Hz 약 16.7ms). 화면이 평소처럼 그리고 있었으면(바로 앞 그림 + 한 장 안에 단추를 켰으면) 켠 그림 시각을
 // 열린 때로 쳐서 예전과 같아요. 그보다 늦게 그려졌으면(새로고침·다른 앱에 가 있음·느린 폰 멈칫) 서버가 연 때예요.
 // 0 으로 하면 언제나 서버가 연 때예요.
@@ -220,6 +225,22 @@ export default {
     let openedAt = null; // 단추가 살아난 때(= 서버가 연 때)
     let pressed = false;
     let reloading = false;
+
+    // 통신 재기(12-04 사용자: "lte, wifi 속도") — 오픈 전 카운트다운 동안 이 폰에서 순위 서버까지 실제 왕복을 한 번 재 둬요(js/netprobe.js).
+    // 순위 기록을 보내는 판에서만 재요(로컬 미리보기는 ?api= 가 없으면 안 재서 바깥 요청이 없어요).
+    // session.log.open.netProbeMs 에 적어 두고, 새로고침해도 이미 잰 값이 있으면 다시 안 재요. 누른 뒤에 끝나면 안 써요.
+    if (!Number.isFinite(L.netProbeMs)) {
+      const pingAt = pingUrl(location);
+      if (pingAt) {
+        probeNet({ url: pingAt, signal: ctx.signal })
+          .then((ms) => {
+            if (ms == null || pressed || !ctx.alive()) return;
+            L.netProbeMs = ms;
+            ctx.save(); // 새로고침해도 이어지게 바로 적어요
+          })
+          .catch(() => {});
+      }
+    }
 
     // ── 위 큰 그림 ──
     const back = h('button', { type: 'button', class: 'dt-icon dt-back', 'data-test': 'detail-back', 'aria-label': '뒤로' }, lineIcon(svg, 'back'));
@@ -275,7 +296,7 @@ export default {
       '예매대기가 불가한 상품입니다.',
       '본 공연은 잔여석 안내서비스를 제공하지 않습니다.',
       '휠체어석 등급별 가격도 일반 좌석과 동일합니다.',
-      '공연 시간 및 예매 오픈 일시는 추후 공지됩니다.',
+      '티켓 오픈: 12월 10일(목) 오후 8시', // 12-04 사용자: "시간도 진짜처럼 12월 10일(목) 오후 8시 인것처럼"
     ];
     const panelNotice = h(
       'section',
@@ -419,15 +440,20 @@ export default {
       const firedAt = Number.isFinite(info.firedAt) ? info.firedAt : clock.now();
       const last = taps.counted(openedAt, Math.max(firedAt, info.tapAt));
       const tapAt = last ? last.at : info.tapAt;
-      // 대기 순번용 늦음 = 내 반응 + min(0.3초, 0.15 × 단추가 늦게 열린 시간) + 통신 0~0.1초(위 설명)
+      // 대기 순번용 늦음 = 내 반응 + min(0.3초, 0.15 × 단추가 늦게 열린 시간) + 통신(위 설명)
       const reactMs = Math.round(Math.max(0, tapAt - openedAt));
       const btnLateMs = Math.round(Math.max(0, openedAt - s.openAt));
-      const netMs = Math.round(ctx.rng.range(0, NET_MAX_MS));
-      const rankLateMs = reactMs + Math.min(BTN_CAP_MS, Math.round(BTN_SHARE * btnLateMs)) + netMs;
-      s.openInfo = { btnLateMs, reactMs, netMs, taps: last ? last.taps : 1 };
-      ctx.log({ lateMs: reactMs, reactMs, btnLateMs, netMs, rankLateMs, lagMs: info.lagMs, via: info.source, taps: last ? last.taps : 1 });
-      // 서버가 받은 때는 단추가 반응한 때(firedAt)예요. 반응이 GUARD_REACT_MS 안이면 보장(들어갈 때 남은 자리가 있게).
-      s.ticket = ctx.sim.joinQueue(rankLateMs, info.firedAt, { guard: reactMs <= GUARD_REACT_MS });
+      // 통신: 오픈 전에 잰 이 폰의 실제 편도(js/netprobe.js), 못 쟀으면 예전처럼 0~0.1초 무작위.
+      // 무작위 값은 언제나 뽑아요(잰 값을 써도 같은 씨앗이면 뒤 난수 순서가 같게).
+      const randomNetMs = Math.round(ctx.rng.range(0, NET_MAX_MS));
+      const netSource = Number.isFinite(L.netProbeMs) ? 'probe' : 'random';
+      const netMs = netSource === 'probe' ? Math.max(0, Math.round(L.netProbeMs)) : randomNetMs;
+      const btnPartMs = Math.min(BTN_CAP_MS, Math.round(BTN_SHARE * Math.max(0, btnLateMs - BTN_FREE_MS)));
+      const rankLateMs = Math.max(0, reactMs + btnPartMs + (netMs - NET_TYPICAL_MS));
+      s.openInfo = { btnLateMs, reactMs, netMs, netSource, taps: last ? last.taps : 1 };
+      ctx.log({ lateMs: reactMs, reactMs, btnLateMs, netMs, netSource, rankLateMs, lagMs: info.lagMs, via: info.source, taps: last ? last.taps : 1 });
+      // 서버가 받은 때는 단추가 반응한 때(firedAt)예요. 보장은 없어요(12-04 — 빨라도 좌석 경쟁에서 질 수 있어요).
+      s.ticket = ctx.sim.joinQueue(rankLateMs, info.firedAt, { reactMs });
       s.log.queue.rank = s.ticket.rank;
       goIn();
     }

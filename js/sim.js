@@ -9,14 +9,12 @@
 //   → 내가 들어갈 때 팔린 표 ≈ (내 앞 사람 수) × 0.55. 다른 사람들도 같은 렉을 겪어서, 들어간 뒤 자리를 고르기까지
 //     20초~2분 남짓 걸려요(shopSec). 그래서 2초 넘게 늦으면 좌석 화면에 닿을 즈음 거의 매진이에요.
 //   → 매진 시각은 따로 정하지 않아요. 대기열이 빠지는 속도에서 저절로 나와요.
-// - 보장(11-26 21:15 사용자: "0.3~0.4초 안에 클릭해야 예매 가능하게"): 반응이 0.35초 안이고 새로고침·뒤로 가기를 안 했으면
-//   joinQueue(…, { guard: true }) — 순번을 guardCap 안으로 묶어요. guardCap = 아래 둘을 다 지키는 가장 뒤 순번이에요.
-//     ① 오픈 뒤 GUARD_ENTRY_SEC(55초) 안에 대기열을 빠져나가요(대기 화면이 60초 안에 끝나게).
-//     ② 빠져나가고 GUARD_MARGIN_SEC(8초) 뒤에도 예매율(soldShare)이 GUARD_SOLD_MAX(78%) 이하예요
-//        (화면이 차례를 알아채기까지 몇 초 걸려도 '들어갈 때 3일 합쳐 20% 넘게 남음'이 지켜지게).
+// - 보장은 없어요(12-04 사용자: "보장기준이 왜있는거지? 실제로도있나" → 없앰). 빨리 눌러도 떨어질 수 있어요.
+// - 서버 운(12-04): 같은 때 눌러도 서버에 닿는 순서는 들쭉날쭉해요(실제 후기: 정각에 눌러 4천 번 · 2만 번).
+//   joinQueue 가 누를 때마다 luckMs 를 뽑아 순번용 늦음에 더해요: luckClean 확률로 0~50ms(깔끔),
+//   아니면 로그정규(중앙값 luckMedMs, 퍼짐 luckSigma, 5초에서 끊음). 반응 화면 숫자는 그대로, 대기 순번에만 들어가요.
 // - 늦게 온 사람(lateUsers 14만 5천 명)이 오픈 1.5초 뒤부터 줄 뒤에 붙어요. 순번·'현재 대기인원'에만 들어가고 판매는 그대로예요
 //   (그 사람들 차례는 표가 다 팔린 뒤에 와요).
-//   구역·좌석 화면에 처음 들어갈 때 sim.ensureLeft / sim.ensureFree 로 진짜 남은 자리가 있게 해요(없으면 풀린 표로 채워요).
 // - 예매율: sim.soldShare(t) = 3일 합친 전체 좌석 중 t 때 팔린 자리(결제 끝남 + 남이 잡고 있음 + 내 자리) 비율(0~1).
 //   대기 화면의 '예매율 ○%'가 이 값이에요. 좌석 지도·남은 자리 수(soldNow)와 같은 계산이라 서로 꼭 맞아요.
 // - 날짜는 첫날·마지막 날을 더 많이 골라요(DATE_WEIGHT). 그 날이 다 팔리면 남은 날로 가요.
@@ -27,12 +25,10 @@
 // - 풀린 표: 팔린 자리 일부(releaseShare)는 그 사람이 좌석 확보 시간을 넘기거나 취소해서 1~7분 뒤 다시 풀려요.
 //   명당은 1초 안팎, 나쁜 자리는 5~10초쯤 빈자리였다가 다시 팔려요(resellMs). 늦게 들어간 사람이 ↻ 로 잡는 표예요.
 // - 점유 해제 물결: 좌석 선택 제한(8분)을 넘긴 사람들 자리가 오픈 8~9분 뒤 한꺼번에 조금 풀렸다가 몇 초 안에 다시 팔려요(waveShare, 명당일수록 빨리).
-// - 보장으로 풀어 주는 자리(ensureLeft·ensureFree)는 want 낮은 자리부터예요. 명당만 있는 구역(F1·F2)은 한 자리만 남겨요
-//   (보장 자리는 아는 사람이 적어 조용해요 — 빨리 누르면 잡혀요. 시험 react02 '반응 0.2초 → VIP 구역 결제').
 //
 // 쓰는 법(보통 app.js 가 init 을 불러 줘요):
 //   sim.init({ diff: 'hell', seed: 7, openAt })
-//   const ticket = sim.joinQueue(lateMs, t, { guard })   // 순번용 늦음 lateMs(내 반응 + 버튼 늦게 열림 일부 + 통신)
+//   const ticket = sim.joinQueue(lateMs, t)              // 순번용 늦음 lateMs(내 반응 + 버튼 늦게 열림 일부 + 통신) — 서버 운은 sim 이 더해요
 //   sim.queueAt(ticket, t) → { ahead, behind, total, progress, etaMs, done }
 //   sim.soldShare(t)                                     // 예매율 0~1(대기 화면 '예매율 ○%')
 //   sim.leftByDate('0219', t) / sim.leftByZone('0219', 'B1a', t) / sim.leftByGrade('0219', t)
@@ -66,13 +62,25 @@ import { createRng } from './rng.js';
  *   shopMin, shopScale  들어간 사람이 자리를 고르기까지 걸리는 시간(초) = shopMin + 감마(2, shopScale), 150초에서 끊어요.
  *                지옥 shopScale 11 → 18(11-27 사용자: "매진이 너무 빨리 되는 것 같기도 한데" → "1분 45초로") → 3일 모두 매진 중앙 약 104초
  *   grabRisk     같은 좌석을 노리는 사람이 많은 정도(클수록 늦은 반응이 잘 뺏겨요). 지옥 1.4 → 4.5(11-27: 판매가 느려진 만큼 — 고르는 데 오래 걸리는 사람이 많아 같은 지도를 보는 사람도 많아요)
- *   guardCalm    보장으로 방금 풀린 자리의 뺏길 세기 배수(없으면 0.12). 지옥은 grabRisk 를 올린 만큼 낮춰서(0.12 × 1.4 / 4.5) 보장 자리는 전처럼 잡혀요
+ *   spamShare, spamTau, spamPow  정각 직후 몰리는 광클 경쟁자 몫 · 몰리는 때(초) · 몰리는 날카로움(클수록 그 때 한꺼번에) — 12-04 광클 허용
+ *   pressCurve   [[초, 그때까지 누른 비율], …] — 있으면 위 공식 대신 이 표(사이는 곧게). 마지막 비율 뒤로는 그대로
+ *   luckClean, luckMedMs, luckSigma  서버 운(위 설명). luckClean 1 이면 운 없음
+ *   vipRisk      VIP 좌석을 누를 때 뺏길 세기 배수(12-04 "VIP 는 개빡세게"). 없으면 1
+ *   winTable, winTaps  좌석 잡힐 확률을 식으로 정해요(12-04 사용자: "수학적 알고리즘 넣을수있나" · "이선좌 진짜 잘뜨게 빡칠정도로").
+ *                winTable = { vip: [[반응초, 목표 성공 %], …], general: […] } — 그 등급만 노린 '보통 사람'의 목표 성공률(사이는 곧게).
+ *                좌석 한 번 누를 때 잡힐 확률 p = 1 − (1 − 목표/100)^(1 / winTaps[등급]) — 보통 사람이 winTaps 번쯤 누르면 목표대로 돼요.
+ *                winTaps[등급]은 숫자 하나 또는 반응별 표 [[반응초, 횟수], …](늦게 온 사람은 매진 전에 누를 기회가 적어서 작게)
+ *                나머지는 모두 '이미 선택된 좌석입니다.'(이선좌). [좌석선택완료]에서는 그사이 팔린 경우만 져요. 없으면 예전 뺏길 세기(hazard)
  *   holdSec      (예전) 좌석을 잡은 뒤 결제까지 주는 시간 — 지금은 app.js 가 '좌석 선택 제한 8분'(setDeadline)을 줘요
  *   pushBack     대기열 화면을 벗어났을 때 뒤로 밀리는 정도(1 = 맨 뒤) */
 export const PARAMS = Object.freeze({
   practice: Object.freeze({ users: 3000, drainPerSec: 40, stallChance: 0.08, buyRate: 0.55, pickNoise: 0.06, wantPow: 1.3, rushBase: 0.35, rushGain: 1.0, rushFocus: 0.03, resellMin: 2.5, resellSpan: 8, releaseShare: 0.03, waveShare: 0.02, grabRisk: 0.15, holdSec: 480, pushBack: 0.25, shopMin: 8, shopScale: 7 }),
   real: Object.freeze({ users: 40000, drainPerSec: 100, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.035, wantPow: 1.6, rushBase: 0.25, rushGain: 1.3, rushFocus: 0.07, resellMin: 1.5, resellSpan: 10, releaseShare: 0.07, waveShare: 0.05, grabRisk: 0.6, holdSec: 480, pushBack: 0.5, shopMin: 10, shopScale: 9 }),
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.55, pickNoise: 0.02, wantPow: 2, vipShare: 0.45, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0.08, waveShare: 0.06, grabRisk: 4.5, guardCalm: 0.037, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 18 }),
+  // 12-04 사용자 목표에 맞춘 지옥(tests/calibrate.mjs · optimize.mjs · tunek.mjs 로 보정 — '보통 사람': 들어간 뒤 좌석까지 30~50초, 버튼 늦게 켜짐 렉 포함).
+  //   "대부분 0.02초 안에들어올거야" → 정각 직후 몰림(pressCurve: 0.01초 25% · 0.02초 34% · 0.05초 61% …, 대기 5만 명 중) · 줄 선 사람 중 사는 사람 24%(허수 대기자)
+  //   목표(확정 표): 반응 0.01초 VIP 노림 5%·일반 노림 10%·VIP 남음 20%·일반 남음 50% / 0.02초 3%·8%·5%·40% / 0.05초 1%·5%·0%·23% / 0.1초 0%·2%·0%·5% / 0.2초+ 0%·1% 이하
+  //   좌석 잡힐 확률 식(winTable · winTaps): 0.01초 일반석 한 번 누를 때 약 0.6%(이선좌 99%) — "이선좌 진짜 잘뜨게 빡칠정도로"
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.244, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0.004, waveShare: 0.01, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 22.6, pressCurve: [[0.005, 0.1192], [0.01, 0.251], [0.015, 0.2599], [0.02, 0.3357], [0.03, 0.5238], [0.05, 0.6098], [0.1, 0.8043], [0.2, 0.8979], [0.5, 0.95], [1, 0.97], [2, 0.985], [5, 0.995], [20, 1]], winTable: { vip: [[0, 5], [0.01, 5], [0.02, 3], [0.05, 1], [0.1, 0]], general: [[0, 10], [0.01, 10], [0.02, 8], [0.05, 5], [0.1, 2], [0.2, 1], [0.3, 0.5], [1, 0.3], [3, 0.2]] }, winTaps: { vip: [[0, 2.82], [0.01, 2.82], [0.02, 0.49], [0.05, 0.49]], general: [[0, 16.5], [0.01, 16.5], [0.02, 9.57], [0.05, 4.8], [0.1, 0.153], [0.2, 0.5]] } }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -83,11 +91,6 @@ const N = SEATS.length;
 /** 좌석마다 VIP 구역인가(1) 아닌가(0). */
 const IS_VIP = Uint8Array.from(SEATS, (s) => (zoneById(s.zone).grade === 'vip' ? 1 : 0));
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
-
-/** 보장 순번 상한을 정하는 값(반응 0.35초 안 · 새로고침·뒤로 가기 없음일 때만 써요). 위 '보장' 설명을 봐요. */
-const GUARD_ENTRY_SEC = 55; // 오픈 뒤 이 초 안에 대기열을 빠져나가요(대기 화면이 60초 안에 끝나게)
-const GUARD_MARGIN_SEC = 8; // 화면이 차례를 알아채기까지 걸릴 수 있는 시간
-const GUARD_SOLD_MAX = 0.78; // 그때까지 예매율이 이 값 이하(3일 합쳐 20% 넘게 남게 — 설계서 ★★★ 0번)
 
 /** 늦게 온 사람이 줄에 붙기 시작하는 때(오픈 뒤 초)와 몰려오는 빠르기(초). */
 const LATE_START_SEC = 1.5;
@@ -112,12 +115,26 @@ export function shownRank(ahead) {
 
 export function pressedShare(sec) {
   if (!(sec > 0)) return 0;
+  // 표로 정한 곡선(pressCurve: [[초, 그때까지 누른 비율], …], 오름차순)이 있으면 그 사이를 곧게 이어요(12-04 사용자 목표에 맞춘 지옥)
+  const C = P.pressCurve;
+  if (Array.isArray(C) && C.length) {
+    if (sec >= C[C.length - 1][0]) return C[C.length - 1][1];
+    let a = [0, 0];
+    for (const b of C) {
+      if (sec <= b[0]) return a[1] + ((b[1] - a[1]) * (sec - a[0])) / (b[0] - a[0] || 1);
+      a = b;
+    }
+  }
   // 연타: 버튼이 켜지기 전부터 두드리던 사람들이 켜지는 순간 0.1초 안에 몰려요(11-26 사용자: "난이도 좀만 더, 대기열 쉽게 뚫는 사람이 많네")
-  const spam = 1 - Math.exp(-((sec / 0.08) ** 2));
+  const spamTau = P.spamTau ?? 0.08;
+  const spamShare = P.spamShare ?? 0.12;
+  const spam = 1 - Math.exp(-((sec / spamTau) ** (P.spamPow ?? 2)));
   const fast = 1 - Math.exp(-((sec / 0.25) ** 2));
   const main = 1 - Math.exp(-((sec / 1.2) ** 1.6));
   const tail = 1 - Math.exp(-sec / 10);
-  return 0.12 * spam + 0.18 * fast + 0.5 * main + 0.2 * tail; // 11-26 23:45 대기인원 4~5만으로 줄이면서 난이도는 그대로(앞쪽에 더 몰리게)
+  // 나머지(빠름·보통·꼬리)는 광클 몫이 늘어난 만큼 같은 비율로 줄여요(합은 늘 1)
+  const rest = (1 - spamShare) / 0.88;
+  return spamShare * spam + rest * (0.18 * fast + 0.5 * main + 0.2 * tail);
 }
 
 // ── 안쪽 상태 ───────────────────────────────────────────────
@@ -132,12 +149,10 @@ let book = {};
 let saleTimes = {}; // 날짜 → 팔린 시각 오름차순(판매 속도 재기용)
 let fullAt = {}; // 날짜 → 다 팔린 시각(Infinity = 안 다 팔림)
 let held = []; // 내가 잡은 좌석 [{ dateId, seatId, at, holdUntil }] — 1인 1매라 많아야 하나
+let myReact = 1000; // 내 반응(ms) — 좌석 잡힐 확률 식(winTable)에 써요. joinQueue 가 정하고, 맨 뒤로 밀리면 늘어나요
 let deadline = null; // 좌석 선택 제한(8분)이 끝나는 시각 — app.js 가 날짜 화면에 처음 들어갈 때 정해요
-let guardCap = Infinity; // 보장 순번 상한(들어가는 순간 3일 합쳐 20% 넘게 남는 순번)
-const guarded = new Set(); // 보장으로 풀어 준 자리('0219:123') — 뺏길 세기를 낮춰요
 let grabRng = createRng(1);
 let releaseRng = createRng(2);
-let guardRng = createRng(3);
 let ready = false;
 
 function buildBatches(r) {
@@ -318,28 +333,6 @@ function fitRank(rank) {
   return Number.isFinite(r) ? Math.max(0, Math.min(rankMax(), r)) : rankMax();
 }
 
-/** 보장 순번 상한: 그 순번이
- *  ① 오픈 뒤 GUARD_ENTRY_SEC 안에 대기열을 빠져나가고
- *  ② 빠져나가고 GUARD_MARGIN_SEC 뒤에도 3일 합쳐 팔린 자리가 GUARD_SOLD_MAX 이하인 가장 뒤 순번.
- *  (팔린 자리는 풀린 표를 빼지 않은 '처음 팔린' 수라 화면의 예매율보다 조금 크거나 같아요 → 넉넉한 쪽이에요.) */
-function buildGuardCap() {
-  const total = N * DATE_IDS.length;
-  const okAt = (rank) => {
-    const sec = entrySec(rank);
-    if (!Number.isFinite(sec) || sec > GUARD_ENTRY_SEC) return false;
-    return soldTotalAt(openAt + (sec + GUARD_MARGIN_SEC) * 1000) <= total * GUARD_SOLD_MAX;
-  };
-  let lo = 0;
-  let hi = rankMax();
-  if (okAt(hi)) return hi;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (okAt(mid)) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
-}
-
 /** t 때 팔렸나(내 것인지는 안 봐요). */
 function soldNow(b, i, t) {
   if (!(t >= b.first[i])) return false;
@@ -407,12 +400,20 @@ function hazard(dateId, i, t) {
   left = Math.max(1, left);
   const crowd = 4; // 같은 (늦은) 지도를 보는 사람들
   const w = SEATS[i].want;
-  // 보장으로 방금 풀린 자리는 아직 아는 사람이 적어요 → 약하게, 몰림도 없어요(보장 자리는 빨리 누르면 잡혀야 해요 — 시험 react02)
-  const calm = guarded.has(`${dateId}:${i}`);
-  const focus = calm ? 0 : P.rushFocus || 0;
+  const focus = P.rushFocus || 0;
   const mine = pull(w);
   const share = (1 - focus) * (mine / left) + (focusSum > 0 ? focus * (mine ** 6 / focusSum) : 0);
-  return P.grabRisk * crowd * rate * share * (calm ? (P.guardCalm ?? 0.12) : 1);
+  return P.grabRisk * crowd * rate * share * (IS_VIP[i] === 1 ? (P.vipRisk ?? 1) : 1);
+}
+
+/** 서버 운(ms): luckClean 확률로 0~50ms, 아니면 로그정규(중앙값 luckMedMs, 퍼짐 luckSigma) — 5초에서 끊어요. */
+function drawLuck(r) {
+  if (P.luckClean == null) return 0; // 운 없음(지옥 기본 — 12-04: 반응이 0.01초 단위로 갈리게)
+  const clean = P.luckClean;
+  if (r.next() < clean) return Math.round(r.range(0, 50));
+  const med = P.luckMedMs ?? 400;
+  const sig = P.luckSigma ?? 0.8;
+  return Math.round(Math.min(5000, med * Math.exp(sig * r.normal(0, 1))));
 }
 
 /** 아직 빈 자리를 누르고 lag 동안 기다리는 사이 다른 사람이 채 갈 확률(0~1). 상태는 안 바꿔요. */
@@ -420,8 +421,34 @@ function grabOdds(dateId, i, tapAt, lag) {
   return 1 - Math.exp(-hazard(dateId, i, tapAt) * (lag / 1000 + 0.15));
 }
 
-/** 한 좌석 판정. 뺏기면 그 좌석을 판 것으로 적어요(이후에도 계속 팔린 자리). */
-function judge(dateId, i, tapAt, lag) {
+/** 표 [[x, y], …](x 오름차순)에서 x 의 y(사이는 곧게, 밖은 끝 값). */
+function lerpTable(tab, x) {
+  if (!Array.isArray(tab) || !tab.length) return 0;
+  if (x <= tab[0][0]) return tab[0][1];
+  for (let k = 1; k < tab.length; k++) {
+    const [x1, y1] = tab[k];
+    if (x <= x1) {
+      const [x0, y0] = tab[k - 1];
+      return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0 || 1);
+    }
+  }
+  return tab[tab.length - 1][1];
+}
+
+/** 좌석 한 번 누를 때 잡힐 확률(winTable 식). 식이 없으면 null. */
+function winChance(i) {
+  const W = P.winTable;
+  if (!W) return null;
+  const grade = IS_VIP[i] === 1 ? 'vip' : 'general';
+  const target = Math.min(0.999, Math.max(0, lerpTable(W[grade], myReact / 1000) / 100));
+  const k = P.winTaps && P.winTaps[grade];
+  const taps = Math.max(0.05, Array.isArray(k) ? lerpTable(k, myReact / 1000) : Number(k) || 8); // 숫자 하나 또는 [[반응초, 횟수], …]
+  return 1 - (1 - target) ** (1 / taps);
+}
+
+/** 한 좌석 판정. 뺏기면 그 좌석을 판 것으로 적어요(이후에도 계속 팔린 자리).
+ *  stage 'tap'(좌석 누름) | 'grab'([좌석선택완료]) — winTable 식이 있으면 이선좌는 'tap' 에서만 뽑아요. */
+function judge(dateId, i, tapAt, lag, stage = 'tap') {
   const b = book[dateId];
   const decideAt = tapAt + lag;
   if (soldNow(b, i, tapAt)) return { ok: false, reason: 'sold', soldAt: b.first[i] };
@@ -429,7 +456,9 @@ function judge(dateId, i, tapAt, lag) {
   if (nxt <= decideAt) {
     return { ok: false, reason: 'taken', soldAt: nxt };
   }
-  const pLose = grabOdds(dateId, i, tapAt, lag);
+  const pWin = winChance(i);
+  if (pWin != null && stage === 'grab') return { ok: true, reason: 'ok', soldAt: nxt };
+  const pLose = pWin != null ? 1 - pWin : grabOdds(dateId, i, tapAt, lag);
   if (grabRng.next() < pLose) {
     const at = tapAt + grabRng.next() * Math.max(lag, 1);
     takeAt(b, i, at);
@@ -451,36 +480,6 @@ function steadyFree(dateId, b, i, t, before, keepMs) {
   if (b.first[i] <= t && !(b.rel[i] <= a && b.back[i] > t)) return false;
   const nxt = nextSale(b, i, t);
   return nxt === Infinity || nxt > t + keepMs;
-}
-
-/** 보장 채우기: zones 안에 진짜 남은 자리가 min 개보다 적으면 팔린 자리를 [t − before, t + keep] 동안 풀어요. */
-function guardFill(dateId, zones, t, min, before, keep) {
-  const b = book[dateId];
-  if (!b || !zones.length) return 0;
-  const a = t - before;
-  let have = 0;
-  const cand = [];
-  for (const z of zones) {
-    for (let i = z.first; i < z.first + z.count; i++) {
-      if (steadyFree(dateId, b, i, t, before, 15000)) have++;
-      else if (b.first[i] < a - 1000 && (b.rel[i] === Infinity || b.back[i] < a - 1000) && heldIndex(dateId, SEATS[i].id) < 0) cand.push(i);
-    }
-  }
-  // 명당만 있는 구역(F1·F2 처럼 맨 뒤 열도 want 0.8 넘음)은 한 자리만 남겨요 — 명당은 보장이어도 넉넉히 남지 않아요
-  const premium = zones.every((z) => z.want[1] >= 0.8);
-  const want = Math.max(0, (premium ? Math.min(min, 1) : min) - have);
-  // 남겨 두는 자리는 주로 나쁜 자리예요(명당은 이미 다 나갔을 때라서): want 가 낮은 쪽부터, 운을 조금 섞어서
-  const lowKey = new Map(cand.map((i) => [i, SEATS[i].want + guardRng.range(0, 0.12)]));
-  cand.sort((x, y) => lowKey.get(x) - lowKey.get(y));
-  let made = 0;
-  for (let k = 0; k < want && cand.length; k++) {
-    const i = cand.shift();
-    b.rel[i] = Math.max(b.first[i] + 1, a - guardRng.range(500, 3000));
-    b.back[i] = t + guardRng.range(keep[0], keep[1]);
-    guarded.add(`${dateId}:${i}`);
-    made++;
-  }
-  return made;
 }
 
 function hold(dateId, seatId, decideAt) {
@@ -505,13 +504,11 @@ export const sim = {
     saleTimes = {};
     fullAt = {};
     held = [];
+    myReact = 1000;
     deadline = null;
-    guarded.clear();
     buildSales(r.fork('sales'));
-    guardCap = buildGuardCap();
     grabRng = r.fork('grab');
     releaseRng = r.fork('release-mine');
-    guardRng = r.fork('guard');
     ready = true;
   },
 
@@ -522,10 +519,6 @@ export const sim = {
   },
   get deadline() {
     return deadline;
-  },
-  /** 보장 순번 상한(시험·확인용). */
-  get guardCap() {
-    return guardCap;
   },
 
   get diff() {
@@ -578,28 +571,27 @@ export const sim = {
   },
 
   /** 대기열에 들어가요. lateMs: 순번용 늦음(내 반응 + 버튼 늦게 열림 일부 + 통신), t: 들어간 시각(기본: 오픈 + lateMs).
-   *  opts.guard: 반응이 0.35초 안이면 true — 순번을 guardCap 안으로 묶어요(들어가는 순간 3일 합쳐 20% 넘게 남게).
-   *  돌려주는 표(ticket): { rank, lateMs, joinedAt, ahead0, pushedBack, guard, capped } — session.ticket 에 넣고 queueAt 에 넘겨요. */
-  joinQueue(lateMs, t, { guard = false } = {}) {
+   *  서버 운(luckMs)을 뽑아 늦음에 더해 순번을 정해요(위 '서버 운'). 같은 씨앗·같은 늦음·같은 시각이면 같은 운이에요.
+   *  opts.reactMs: 내 반응(좌석 잡힐 확률 식 winTable 에 써요). 없으면 lateMs.
+   *  돌려주는 표(ticket): { rank, lateMs, luckMs, joinedAt, ahead0, pushedBack } — session.ticket 에 넣고 queueAt 에 넘겨요. */
+  joinQueue(lateMs, t, opts = {}) {
     need();
     const late = Math.max(0, Number(lateMs) || 0);
+    myReact = Number.isFinite(opts.reactMs) ? Math.max(0, opts.reactMs) : late;
     const at = Number.isFinite(t) ? t : openAt + Math.min(late, 36e5);
-    let rank = sim.rankFor(late);
-    let capped = false;
-    if (guard && rank > guardCap) {
-      rank = fitRank(guardCap - createRng(`${seed}:cap:${Math.round(Math.min(late, 1e9))}`).range(0, 400));
-      capped = true;
-    }
+    const luckMs = drawLuck(createRng(`${seed}:luck:${Math.round(Math.min(late, 1e9))}:${Math.round(at % 1e9)}`));
+    const rank = sim.rankFor(late + luckMs);
     const ahead0 = Math.max(0, Math.round(rank - processedAt((at - openAt) / 1000)));
-    return { rank, lateMs: late, joinedAt: at, ahead0, pushedBack: 0, guard: !!guard, capped };
+    return { rank, lateMs: late, luckMs, joinedAt: at, ahead0, pushedBack: 0 };
   },
 
   /** 줄 맨 뒤로 들어가요(새로고침·뒤로 가기의 대가). t 까지 누른 사람이 모두 내 앞이에요. */
   joinEnd(t) {
     need();
+    myReact = Math.max(myReact, t - openAt); // 맨 뒤로 들어가면 늦게 누른 것과 같아요
     const rank = fitRank(sim.pressedBy(t));
     const ahead0 = Math.max(1, Math.round(rank - processedAt((t - openAt) / 1000)));
-    return { rank, lateMs: Math.max(0, t - openAt), joinedAt: t, ahead0, pushedBack: 1, guard: false, capped: false };
+    return { rank, lateMs: Math.max(0, t - openAt), luckMs: 0, joinedAt: t, ahead0, pushedBack: 1 };
   },
 
   /** t 때 대기열 모습. 숫자는 계단처럼(멈칫했다가 한꺼번에) 줄어요.
@@ -638,7 +630,7 @@ export const sim = {
     const move = Math.max(Math.round(room * clamp01(share)), Math.round(P.users * 0.02));
     // 이미 맨 뒤(누른 사람 수보다 뒤)였으면 그대로 — 밀다가 오히려 앞으로 가지 않게요
     ticket.rank = fitRank(Math.max(from, Math.min(Math.max(pressed, from), from + move)));
-    ticket.guard = false;
+    myReact = Math.max(myReact, t - openAt); // 뒤로 밀리면 늦게 누른 것과 같아요
     const after = sim.queueAt(ticket, t).ahead;
     ticket.ahead0 = Math.max(after, 1);
     ticket.pushedBack = (ticket.pushedBack || 0) + 1;
@@ -752,7 +744,7 @@ export const sim = {
     if (i < 0 || !book[dateId]) return { ok: false, reason: 'none', lost: [id], reasons: { [id]: 'none' } };
     const k = heldIndex(dateId, id);
     if (k >= 0) return { ok: true, reason: 'mine', seats: [id], seatId: id, holdUntil: held[k].holdUntil };
-    const r = judge(dateId, i, tapAt, lag);
+    const r = judge(dateId, i, tapAt, lag, 'grab');
     if (!r.ok) return { ok: false, reason: r.reason, lost: [id], reasons: { [id]: r.reason } };
     return hold(dateId, id, decideAt);
   },
@@ -781,20 +773,6 @@ export const sim = {
     }
     if (best < 0) return { ok: false, reason: 'none', lost: [], reasons: {} };
     return hold(dateId, SEATS[best].id, decideAt);
-  },
-
-  /** 보장(구역 화면에 처음 들어갈 때): 그 날짜에 진짜 남은 자리(지금도, 조금 전 지도에도 비어 있고 한동안 안 팔리는 자리)가
-   *  min 개보다 적으면 팔린 자리 몇 개를 '풀린 표'로 풀어요(조금 전부터 풀려 있던 것처럼). → 새로 푼 자리 수 */
-  ensureLeft(dateId, t, { min = 14, before = 10000, keep = [45000, 80000] } = {}) {
-    need();
-    return guardFill(dateId, ZONES, t, min, before, keep);
-  },
-
-  /** 보장(좌석 화면에 처음 들어갈 때): 그 구역(조각 id 들)에 진짜 남은 자리가 min 개보다 적으면 풀린 표로 채워요. */
-  ensureFree(dateId, zoneIds, t, { min = 4, before = 10000, keep = [25000, 45000] } = {}) {
-    need();
-    const zs = (Array.isArray(zoneIds) ? zoneIds : [zoneIds]).map(zoneById).filter(Boolean);
-    return guardFill(dateId, zs, t, min, before, keep);
   },
 
   /** 진짜 남은 자리 수: t 때도, t − before 때도 비어 있고 keepMs 동안 안 팔리는 자리(zoneIds 를 안 주면 그 날짜 전체). */

@@ -18,7 +18,6 @@
 //   - '터치 안 됨'(chaos.frozen) 동안은 지도도 안 바뀌어요(풀리면 다음 차례에 한꺼번에).
 //   - 좌석을 누르면 chaos.reactionDelay('seat') 뒤 sim.check → 실패면 '이미 선택된 좌석입니다.' 그사이 또 누르면(광클) 더 늦어져요.
 //   - [좌석선택완료] → '잠시만 기다려 주세요.'(chaos.reactionDelay('confirm')) → sim.tryGrab → 성공하면 session.seats · session.heldAt → 'pay'.
-// 보장(설계서 ★★★ 0·3): 보장 판(session.ticket.guard — 기준 반응은 open.js 가 정해요, 지금 설계서는 0.35초 안)이면 들어오는 순간 sim.ensureFree 로 이 구역에 진짜 남은 자리를 채워요.
 //   풀어 주는 자리는 '지도 늦음(stale)'보다 먼저 풀린 것으로 적어서, 늦은 지도에도 연두로 보여요.
 // 진짜 매진(그 날짜가 다 팔렸고, 한동안 남아 있을 자리가 하나도 없음)이어도 막지 않고 이 화면에 들어와요(★★★ 3).
 //   - 거의 다 회색이고, 옛 배치도라 연두로 보이는 칸이 몇 개 있어요(방금까지 남아 있던 자리). 누르면 '이미 선택된 좌석입니다.'
@@ -238,9 +237,7 @@ export default {
     // 지도가 몇 초 옛날 정보예요(사례 16). 기다린 시간이 아니라서 횟수만 적어요(구역↔좌석을 오가도 순위 시간이 줄지 않게).
     if (stale > 0) ctx.lag('stale', 0, 1);
     const enterAt = clock.now();
-    // 보장: 보장 판(session.ticket.guard)이고 새로고침·뒤로 가기를 안 했으면 이 구역에 진짜 남은 자리가 있게 해요(없으면 풀린 표로 채워요).
     // 풀린 때를 지도 늦음보다 앞으로 잡아서(before) 늦은 지도에도 연두로 보여요.
-    if (s.ticket && s.ticket.guard) sim.ensureFree(s.date, pieceIds, enterAt, { before: Math.max(3000, stale + 1000) });
     if (soldOutNow(enterAt)) pickGhosts(enterAt - stale);
     const paintWait = chaos.reactionDelay('paint');
     // '터치 안 됨'으로 멈춰 있으면 칠하기는 멈춤이 풀린 뒤부터예요(멈춘 앱은 그리지도 않아요 — 두 렉이 겹쳐 두 번 빠지지 않게)
