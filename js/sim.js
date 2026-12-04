@@ -11,8 +11,17 @@
 //   → 매진 시각은 따로 정하지 않아요. 대기열이 빠지는 속도에서 저절로 나와요.
 // - 보장은 없어요(12-04 사용자: "보장기준이 왜있는거지? 실제로도있나" → 없앰). 빨리 눌러도 떨어질 수 있어요.
 // - 서버 운(luck)은 지금 꺼져 있어요(luckClean 값이 없으면 0) — 반응이 0.01초 단위로 갈리게(12-04). 켜면 순번용 늦음에 0~50ms 또는 로그정규를 더해요.
-// - 한 판에 한 번 뽑기(winGate, 12-04 마지막): 대기 번호를 받을 때 등급마다 자격을 한 번 뽑아요. 자격 없는 등급은 구역·좌석 화면에서 매진으로 보여요.
+// - 한 판에 한 번 뽑기(winGate, 12-04): 대기 번호를 받을 때 이번 판이 '붙는 판'인지 한 번 뽑아요(VIP 가 되는 판은 일반석도 돼요).
 //   숫자는 PARAMS.hell 위 주석과 docs/spec.md ★★★ 9번을 봐요.
+// - 내 판의 판매 시간표(world, 12-04 밤): 떨어진 등급을 회색으로 가리지 않아요(사용자: "예매율 2%인데 다 매진되어있는건 뭐야" ·
+//   "니가 말해준 예매확률이랑 남아있는 좌석수가 맞지않는거같아" · "자리 다팔리면 바로 매진되었습니다 떠야지"). 대신 줄을 설 때마다
+//   (joinQueue · joinEnd · pushBack) 아직 안 팔린 자리의 팔리는 시각을 새로 짜요(retime):
+//     · 내가 들어가는 순간(대기열 끝), 등급마다 남은 자리 비율 = 그 반응의 성공 확률(winGate 표 — 0.1초면 VIP 25%·일반석 35%).
+//     · 떨어지는 판: 남은 자리가 VIP 50초·일반석 75초 안에 다 팔려요(처음에 확 빠지고 외톨이 자리 몇 개가 끝까지). 그 등급은 눌러도 늘 이선좌 → 곧 "매진되었습니다."
+//     · 붙는 판: 남은 자리가 VIP 200초·일반석 260초에 걸쳐 천천히 팔려요. 누르면 70% 로 잡혀요.
+//     · 팔리는 순서: VIP 가 먼저, 일반석은 시야 좋은 자리부터. 구역마다 외톨이 자리 2~4개(linger)가 맨 끝까지 남아요.
+//   예매율·남은 자리 수·좌석 지도·매진 시각은 모두 이 시간표 하나에서 나와서 서로 꼭 맞아요. 이미 팔린 자리는 다시 안 풀려요(예매율은 안 내려가요).
+//   새로고침하면 같은 시간표를 다시 짜요(gateState 의 worlds · restoreGate). 지옥은 풀린 표(취소표)가 없어요(사용자: "취소표 없애고 바로 띄어줘").
 // - 늦게 온 사람(lateUsers 14만 5천 명)이 오픈 1.5초 뒤부터 줄 뒤에 붙어요. 순번·'현재 대기인원'에만 들어가고 판매는 그대로예요
 //   (그 사람들 차례는 표가 다 팔린 뒤에 와요).
 // - 예매율: sim.soldShare(t) = 3일 합친 전체 좌석 중 t 때 팔린 자리(결제 끝남 + 남이 잡고 있음 + 내 자리) 비율(0~1).
@@ -66,10 +75,14 @@ import { createRng } from './rng.js';
  *   pressCurve   [[초, 그때까지 누른 비율], …] — 있으면 위 공식 대신 이 표(사이는 곧게). 마지막 비율 뒤로는 그대로
  *   luckClean, luckMedMs, luckSigma  서버 운(위 설명). luckClean 1 이면 운 없음
  *   vipRisk      VIP 좌석을 누를 때 뺏길 세기 배수(12-04 "VIP 는 개빡세게"). 없으면 1
- *   winGate      (12-04 마지막) 한 판에 한 번 뽑기: { vip: [[반응초, %], …], general: […] }. 대기 번호를 받을 때 등급마다 난수 u 를 한 번 뽑아
- *                u < 표(내 반응) 인 등급만 이번 판에 빈자리가 보여요. 아니면 구역·좌석 화면에서 그 등급이 매진으로 보여요(날짜 화면 숫자는 전체 그대로).
+ *   winGate      (12-04) 한 판에 한 번 뽑기: { vip: [[반응초, %], …], general: […] }. 대기 번호를 받을 때 난수 u 를 한 번 뽑아
+ *                u < 표(내 반응) 인 등급만 이번 판에 잡을 수 있어요(붙는 판). 아니면 그 등급은 눌러도 늘 이선좌예요(떨어지는 판).
+ *                같은 u 를 두 등급에 써서 VIP 가 되는 판은 일반석도 돼요. 이 표는 '내가 들어갈 때 남은 자리 비율'이기도 해요(world).
  *                뒤로 밀리면(새로고침·뒤로 가기·60초 이탈) 내 반응이 늘어 자격이 줄기만 해요. → 성공률 상한이 몇 번 누르든 지켜져요.
  *                (사용자: "이선좌 너무 높은데 30%정도로" · 성공률 그대로 · "0.01초여도 최대 VIP 10%·일반석 15%")
+ *   world        (12-04 밤) 내 판의 판매 시간표(맨 위 설명). tailU: 떨어지는 판에서 들어간 뒤 다 팔리기까지(초) · tailL: 붙는 판에서 남은 자리가 버티는 시간(초)
+ *                qU, qL: 남은 자리가 빠지는 모양(클수록 처음에 확 빠져요) · bulk: 들어가기 전 팔리는 모양(1보다 작으면 앞쪽에 몰려요 → VIP 먼저)
+ *                linger: 구역 조각마다 맨 끝까지 남는 외톨이 자리 수 [최소, 최대] · startMs: 오픈 직후 아무도 못 사는 시간(최대)
  *   winTable, winTaps  좌석 잡힐 확률을 식으로 정해요(12-04 사용자: "수학적 알고리즘 넣을수있나" · "이선좌 진짜 잘뜨게 빡칠정도로").
  *                winTable = { vip: [[반응초, 목표 성공 %], …], general: […] } — 그 등급만 노린 '보통 사람'의 목표 성공률(사이는 곧게).
  *                좌석 한 번 누를 때 잡힐 확률 p = 1 − (1 − 목표/100)^(1 / winTaps[등급]) — 보통 사람이 winTaps 번쯤 누르면 목표대로 돼요.
@@ -83,11 +96,13 @@ export const PARAMS = Object.freeze({
   // 12-04 사용자 목표에 맞춘 지옥(tests/calibrate.mjs 로 보정 — '보통 사람': 들어간 뒤 좌석까지 30~50초, 버튼 늦게 켜짐 렉 포함).
   //   "0.3초이하로안되는데" → 시간 칸 10배(사람 반응·먹통 렉 때문에 0.01초대는 아무도 못 닿음): 몰림 곡선 pressCurve 0.1초 25% · 0.2초 34% · 0.5초 61% · 1초 80% …(대기 5만 명 중)
   //   "이선좌 너무 높은데 30%정도로" + 성공률 그대로 + "0.01초여도 최대 VIP 10%·일반석 15%" → 한 판에 한 번 뽑기(winGate):
-  //   반응 0.1초 VIP 10%·일반 15%(최대) / 0.2초 7%·11% / 0.5초 3%·9% / 1초 0%·3% / 2초 이상 0%·1% 이하(디시에 올린 짤과 같은 숫자 — 자격 = 성공률)
-  //   자격 없는 등급은 들어가면 매진으로 보여요. 자격 뽑기는 새로고침해도 되살려요(app.js saveLive·resumeLive · sim.gateState/restoreGate).
-  //   자격이 있으면 빈자리를 누를 때 70% 로 잡혀요 → 이선좌 약 32%(늦게 그려지는 지도에서 이미 팔린 자리 포함).
-  //   줄 선 사람 중 사 가는 사람 20%(허수 대기자), VIP 노리는 사람 25%, 고르는 시간 12초 + 감마(2, 40) — 3일 매진 약 4분 15초(절반 2분 40초).
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.25, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0.004, waveShare: 0.01, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [0.1, 10], [0.2, 7], [0.5, 3], [1, 0]], general: [[0, 15], [0.1, 15], [0.2, 11], [0.5, 9], [1, 3], [2, 1], [3, 0.3], [5, 0]] }, winTable: { vip: [[0, 70]], general: [[0, 70]] }, winTaps: { vip: 1, general: 1 } }),
+  //   반응 0.1초 VIP 25%·일반 35%(최대) / 0.2초 20%·30% / 0.5초 10%·20% / 1초 2%·10% / 2초 1%·7% / 3초 0.5%·4% / 5초 이상 0.1%·1%(자격 = 성공률)
+  //   (12-04 밤 사용자 표 "이렇게가자". 5초 넘게 늦어도 — 새로고침으로 맨 뒤로 가도 — 0.1%·1% 는 남아요. 그 전: VIP 10·7·3·0 · 일반 15·11·9·3·1 — 디시에 올린 첫 짤 숫자)
+  //   자격 뽑기는 새로고침해도 되살려요(app.js saveLive·resumeLive · sim.gateState/restoreGate).
+  //   붙는 판이면 빈자리를 누를 때 70% 로 잡혀요. 떨어지는 판이면 그 등급은 늘 이선좌 → 1분 안에 매진(world — 맨 위 '내 판의 판매 시간표').
+  //   아래 buyRate · vipShare · shopScale 은 내가 줄을 서기 전의 '자연 판매'에만 써요(줄을 서면 world 가 시간표를 새로 짜요).
+  //   자연 판매: 사 가는 사람 20%, 그중 VIP 를 노리는 사람 60%(VIP 가 먼저 다 팔려요), 고르는 시간 12초 + 감마(2, 40). 풀린 표(취소표)는 없어요.
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 50, general: 75 }, tailL: { vip: 200, general: 260 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], startMs: 3000 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 25], [0.1, 25], [0.2, 20], [0.5, 10], [1, 2], [2, 1], [3, 0.5], [5, 0.1]], general: [[0, 35], [0.1, 35], [0.2, 30], [0.5, 20], [1, 10], [2, 7], [3, 4], [5, 1]] }, winTable: { vip: [[0, 70]], general: [[0, 70]] }, winTaps: { vip: 1, general: 1 } }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -154,10 +169,13 @@ let procAt = new Float64Array([0]); // batches[i] 때까지 들여보낸 사람 
 // 날짜 → 좌석마다 { first: 처음 팔린 시각, rel: 다시 풀린 시각, back: 다시 팔린 시각 } (ms, 없으면 Infinity)
 let book = {};
 let saleTimes = {}; // 날짜 → 팔린 시각 오름차순(판매 속도 재기용)
-let fullAt = {}; // 날짜 → 다 팔린 시각(Infinity = 안 다 팔림)
+let fullAt = {}; // 날짜 → 다 팔린 시각(Infinity = 안 다 팔림). 시각이 바뀌면 fullDirty 를 켜 두고 물어볼 때 다시 세요(fullOf)
+let fullDirty = {}; // 날짜 → 다 팔린 시각을 다시 세야 하나
+let sellOrder = {}; // 날짜 → { vip: [좌석 번호…], gen: […] } 팔리는 순서(좋은 자리부터 · 구역마다 외톨이 자리는 맨 끝)
+let worlds = []; // 내 판 시간표를 새로 짠 기록 [{ t0, e, react }] — 새로고침하면 똑같이 다시 짜요(gateState · restoreGate)
 let held = []; // 내가 잡은 좌석 [{ dateId, seatId, at, holdUntil }] — 1인 1매라 많아야 하나
 let gateU = null; // 이번 판 '자리 자격' 난수 { vip, general }(0~1) — joinQueue 때 한 번만 뽑아요(winGate)
-let elig = { vip: true, general: true }; // 이번 판에 그 등급 자리를 볼 수 있나(winGate)
+let elig = { vip: true, general: true }; // 이번 판에 그 등급 자리를 잡을 수 있나(winGate — 붙는 판)
 let myReact = 1000; // 내 반응(ms) — 좌석 잡힐 확률 식(winTable)에 써요. joinQueue 가 정하고, 맨 뒤로 밀리면 늘어나요
 let deadline = null; // 좌석 선택 제한(8분)이 끝나는 시각 — app.js 가 날짜 화면에 처음 들어갈 때 정해요
 let grabRng = createRng(1);
@@ -224,11 +242,37 @@ function shopSec(r) {
   return Math.min(150, P.shopMin + g);
 }
 
-function newBook() {
+function newBook(id) {
   const first = new Float64Array(N).fill(Infinity);
   const rel = new Float64Array(N).fill(Infinity);
   const back = new Float64Array(N).fill(Infinity);
-  return { first, rel, back };
+  return { id, first, rel, back };
+}
+
+/** 그 날짜가 다 팔리는 시각(ms). 안 팔리는 자리가 하나라도 있으면 Infinity. 팔리는 시각이 바뀌었으면(fullDirty) 다시 세요. */
+function fullOf(d) {
+  if (fullDirty[d]) {
+    const f = book[d].first;
+    let m = -Infinity;
+    for (let i = 0; i < N; i++) if (f[i] > m) m = f[i];
+    fullAt[d] = m;
+    fullDirty[d] = false;
+  }
+  return fullAt[d] ?? Infinity;
+}
+
+/** 순번 rank 인 사람의 차례가 오는 시각(ms) — queueAt 의 done 이 처음 true 가 되는 때와 같아요. 끝내 안 오면 Infinity. */
+function entryMsOf(rank) {
+  const r = fitRank(rank) - 0.5;
+  let lo = 0;
+  let hi = procAt.length - 1;
+  if (!(procAt[hi] > r)) return Infinity;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (procAt[mid] > r) hi = mid;
+    else lo = mid + 1;
+  }
+  return openAt + batches[lo] * 1000;
 }
 
 /** 풀린 표가 다시 팔리기까지(ms): 명당은 몇 초 안(지옥 want 1 ≈ 0.6~1.1초), 나쁜 자리는 더 오래(want 0.3 ≈ 5~9초). */
@@ -247,12 +291,31 @@ function buildSales(r) {
     const rr = r.fork(`order:${d}`);
     const key = new Float64Array(N);
     for (let i = 0; i < N; i++) key[i] = SEATS[i].want ** (P.wantPow || 1) + rr.normal(0, P.pickNoise);
-    const all = Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => key[b] - key[a]);
+    // 외톨이 자리(world.linger): 구역 조각마다 몇 자리는 맨 끝까지 남아요(혼자 떨어진 자리는 잘 안 팔려요). 자기들끼리는 아무 순서 → 끝까지 여러 구역에 흩어져 남아요
+    const lone = new Uint8Array(N);
+    const loneKey = new Float64Array(N);
+    const LG = P.world && P.world.linger;
+    if (LG) {
+      const rl = r.fork(`lone:${d}`);
+      for (const z of ZONES) {
+        const k = Math.min(Math.floor(z.count / 3), LG[0] + Math.floor(rl.next() * (LG[1] - LG[0] + 1)));
+        for (let n = 0; n < k; ) {
+          const i = z.first + Math.floor(rl.next() * z.count);
+          if (lone[i]) continue;
+          lone[i] = 1;
+          loneKey[i] = rl.next();
+          n++;
+        }
+      }
+    }
+    const all = Uint32Array.from({ length: N }, (_, i) => i).sort((a, b) => lone[a] - lone[b] || (lone[a] ? loneKey[a] - loneKey[b] : key[b] - key[a]));
     order[d] = { key, vip: all.filter((i) => IS_VIP[i] === 1), gen: all.filter((i) => IS_VIP[i] !== 1) };
+    sellOrder[d] = { vip: order[d].vip, gen: order[d].gen };
     nextK[d] = { vip: 0, gen: 0 };
     soldN[d] = 0;
-    book[d] = newBook();
+    book[d] = newBook(d);
     fullAt[d] = Infinity;
+    fullDirty[d] = true;
   }
   // 그 날짜에서 다음에 팔릴 자리. aimVip: true(VIP 를 노림)·false(가격 때문에 일반석을 노림)·null(등급 상관없이 가장 좋은 자리).
   // 노리던 등급이 다 팔리면 다른 등급으로 가요.
@@ -299,7 +362,6 @@ function buildSales(r) {
     soldN[pick]++;
     const at = openAt + sec * 1000 + rd.range(-300, 300);
     book[pick].first[i] = at;
-    if (soldN[pick] >= N) fullAt[pick] = at;
   }
   // 풀린 표: 그 사람이 결제를 못 끝내서 다시 풀렸다가 몇 초 뒤 다시 팔려요(가끔 한두 자리씩)
   // 점유 해제 물결: 좌석 선택 제한 8분을 넘긴 사람들 자리가 오픈 8~9분 뒤 한꺼번에 조금 풀려요
@@ -353,6 +415,7 @@ function takeAt(b, i, at) {
   if (at < b.first[i]) {
     b.first[i] = at;
     if (b.rel[i] <= at) b.rel[i] = b.back[i] = Infinity;
+    fullDirty[b.id] = true; // 다 팔리는 시각이 당겨졌을 수 있어요
   } else if (at >= b.rel[i] && at < b.back[i]) {
     b.back[i] = at;
   }
@@ -393,20 +456,60 @@ function updateGate() {
   elig = { vip: gateU.vip * 100 < lerpTable(G.vip, r), general: gateU.general * 100 < lerpTable(G.general, r) };
 }
 
-/** 이번 판에 나에게는 매진으로 보이는 자리인가(winGate 자격 없음). 대기열에 서기 전(joinQueue 전)엔 막지 않아요. */
-function blockedForMe(i) {
+/** 이번 판에 내가 눌러도 못 잡는 자리인가(winGate 자격 없는 등급 — 떨어지는 판). 지도엔 그대로 보이고, 누르면 늘 남이 먼저예요.
+ *  대기열에 서기 전(joinQueue 전)엔 false. */
+function doomed(i) {
   return !!P.winGate && gateU != null && !elig[gradeKey(i)];
 }
 
-/** 나에게 보이는 '팔림'(진짜 팔림 + 자격 없는 등급). 예매율(soldShare·soldBy)은 진짜 팔림만 세요. */
-function visSold(b, i, t) {
-  return soldNow(b, i, t) || blockedForMe(i);
+/** 내 판의 판매 시간표를 새로 짜요(맨 위 '내 판의 판매 시간표'). t0: 지금(ms) · e: 내 차례가 오는 시각(ms).
+ *  t0 까지 팔린 자리는 그대로 두고(예매율이 안 내려가요), 아직 안 팔린 자리만 팔리는 순서(sellOrder)대로 시각을 다시 줘요:
+ *    · 앞쪽 자리들은 t0 ~ e 사이에 팔려요(모양 bulk — VIP 는 앞쪽에 몰리고 일반석은 뒤쪽에 몰려요).
+ *    · 맨 뒤 '표 값(winGate) × 전체' 자리는 e 뒤에 팔려요 — 붙는 판이면 tailL 초에 걸쳐 천천히, 떨어지는 판이면 tailU 초 안에.
+ *  같은 씨앗·같은 차례(worlds 길이)·같은 값이면 늘 같은 결과예요(새로고침 때 똑같이 되살려요). */
+function retime(t0, e) {
+  const Wd = P.world;
+  if (!Wd || !P.winGate || !gateU || !Number.isFinite(t0)) return;
+  const k = worlds.length;
+  const enter = Math.max(Number.isFinite(e) ? e : t0 + 36e5, t0); // 내 차례가 끝내 안 오면 한 시간 뒤로 쳐요
+  worlds.push({ t0, e: enter, react: myReact });
+  for (const d of DATE_IDS) {
+    const b = book[d];
+    for (const g of ['vip', 'gen']) {
+      const key = g === 'vip' ? 'vip' : 'general';
+      const seq = sellOrder[d][g];
+      const rr = createRng(`${seed}:world:${k}:${d}:${g}`);
+      const un = []; // 아직 안 팔린 자리(팔리는 순서대로)
+      for (let x = 0; x < seq.length; x++) if (!(b.first[seq[x]] <= t0)) un.push(seq[x]);
+      const rho = clamp01(lerpTable(P.winGate[key], myReact / 1000) / 100);
+      const keep = Math.min(un.length, Math.round(rho * seq.length)); // 내가 들어갈 때 남아 있을 자리 수
+      const m = un.length - keep;
+      // 아직 하나도 안 팔렸으면(오픈 직후) 처음 몇 초는 아무도 못 사요
+      const start = t0 + (un.length === seq.length ? Math.min(Wd.startMs ?? 3000, 0.15 * (enter - t0)) : 0);
+      const shape = 1 / (Wd.bulk[key] || 1);
+      for (let j = 0; j < m; j++) {
+        const i = un[j];
+        b.first[i] = Math.max(t0 + 1, start + (enter - start) * ((j + rr.next()) / m) ** shape);
+        b.rel[i] = b.back[i] = Infinity;
+      }
+      const lucky = elig[key];
+      const span = (lucky ? Wd.tailL[key] : Wd.tailU[key]) * 1000;
+      const q = 1 / (lucky ? Wd.qL : Wd.qU);
+      for (let j = 0; j < keep; j++) {
+        const i = un[m + j];
+        b.first[i] = enter + 1 + span * (1 - (1 - (j + rr.next()) / keep) ** q);
+        b.rel[i] = b.back[i] = Infinity;
+      }
+    }
+    fullDirty[d] = true;
+    saleTimes[d] = Float64Array.from(b.first.filter(Number.isFinite)).sort();
+  }
 }
 
-function freeCount(dateId, from, to, t, mine = true) {
+function freeCount(dateId, from, to, t) {
   const b = book[dateId];
   let n = 0;
-  for (let i = from; i < to; i++) if (!(mine ? visSold(b, i, t) : soldNow(b, i, t))) n++;
+  for (let i = from; i < to; i++) if (!soldNow(b, i, t)) n++;
   return n;
 }
 
@@ -479,10 +582,16 @@ function winChance(i) {
 function judge(dateId, i, tapAt, lag, stage = 'tap') {
   const b = book[dateId];
   const decideAt = tapAt + lag;
-  if (visSold(b, i, tapAt)) return { ok: false, reason: 'sold', soldAt: b.first[i] };
+  if (soldNow(b, i, tapAt)) return { ok: false, reason: 'sold', soldAt: b.first[i] };
   const nxt = nextSale(b, i, tapAt);
   if (nxt <= decideAt) {
     return { ok: false, reason: 'taken', soldAt: nxt };
+  }
+  if (doomed(i)) {
+    // 떨어지는 판의 등급: 누르면 늘 남이 먼저 잡아요(성공률 상한 — 몇 번을 눌러도 같아요). 그 자리는 그때부터 팔린 자리예요.
+    const at = tapAt + grabRng.next() * Math.max(lag, 1);
+    takeAt(b, i, at);
+    return { ok: false, reason: 'taken', soldAt: at };
   }
   const pWin = winChance(i);
   if (pWin != null && stage === 'grab') return { ok: true, reason: 'ok', soldAt: nxt };
@@ -531,6 +640,9 @@ export const sim = {
     book = {};
     saleTimes = {};
     fullAt = {};
+    fullDirty = {};
+    sellOrder = {};
+    worlds = [];
     held = [];
     myReact = 1000;
     gateU = null;
@@ -609,28 +721,65 @@ export const sim = {
     const late = Math.max(0, Number(lateMs) || 0);
     myReact = Number.isFinite(opts.reactMs) ? Math.max(0, opts.reactMs) : late;
     const at = Number.isFinite(t) ? t : openAt + Math.min(late, 36e5);
-    const gr = createRng(`${seed}:gate:${Math.round(Math.min(late, 1e9))}:${Math.round(at % 1e9)}`);
-    gateU = { vip: gr.next(), general: gr.next() };
+    // 한 번만 뽑아 두 등급에 같이 써요 → VIP 가 되는 판은 일반석도 돼요(표에서 VIP 값 ≤ 일반석 값), 둘 중 하나라도 되는 판 = 일반석 값
+    const u = createRng(`${seed}:gate:${Math.round(Math.min(late, 1e9))}:${Math.round(at % 1e9)}`).next();
+    gateU = { vip: u, general: u };
     updateGate();
     const luckMs = drawLuck(createRng(`${seed}:luck:${Math.round(Math.min(late, 1e9))}:${Math.round(at % 1e9)}`));
     const rank = sim.rankFor(late + luckMs);
     const ahead0 = Math.max(0, Math.round(rank - processedAt((at - openAt) / 1000)));
+    retime(at, entryMsOf(rank)); // 내 판의 판매 시간표
     return { rank, lateMs: late, luckMs, joinedAt: at, ahead0, pushedBack: 0 };
   },
 
-  /** 이번 판 자격 상태(새로고침해도 이어 가게 판 기록에 저장해요 — app.js saveLive). 아직 대기열에 안 섰으면 null. */
+  /** 이번 판 자격 상태(새로고침해도 이어 가게 판 기록에 저장해요 — app.js saveLive). 아직 대기열에 안 섰으면 null.
+   *  worlds: 판매 시간표를 새로 짠 기록 — restoreGate 가 똑같이 다시 짜서 새로고침 앞뒤 예매율이 같아요. */
   gateState() {
-    return gateU ? { u: { vip: gateU.vip, general: gateU.general }, react: myReact } : null;
+    return gateU ? { u: { vip: gateU.vip, general: gateU.general }, react: myReact, worlds: worlds.map((w) => ({ ...w })) } : null;
   },
 
   /** 저장해 둔 자격 상태를 되살려요(새로고침으로 sim.init 을 다시 한 뒤, joinEnd 전에). 12-04 검토: 안 하면 자격이 풀려 성공률이 76~100% 로 뛰어요.
-   *  g 가 없으면(누른 판인데 옛 기록) 자격 없음으로 쳐요. */
+   *  g 가 없으면(누른 판인데 옛 기록) 자격 없음으로 쳐요. g.worlds 가 있으면 판매 시간표도 그때처럼 다시 짜요. */
   restoreGate(g) {
     need();
     const ok = g && g.u && Number.isFinite(Number(g.u.vip)) && Number.isFinite(Number(g.u.general));
     gateU = ok ? { vip: Number(g.u.vip), general: Number(g.u.general) } : { vip: 1, general: 1 };
     if (ok && Number.isFinite(Number(g.react))) myReact = Math.max(0, Number(g.react));
+    if (ok && Array.isArray(g.worlds)) {
+      const react = myReact;
+      for (const w of g.worlds.slice(0, 50)) {
+        if (!w || !Number.isFinite(Number(w.t0)) || !Number.isFinite(Number(w.e)) || !Number.isFinite(Number(w.react))) continue;
+        myReact = Math.max(0, Number(w.react));
+        updateGate();
+        retime(Number(w.t0), Number(w.e));
+      }
+      myReact = react;
+    }
     updateGate();
+  },
+
+  /** 이번 판에 그 등급을 잡을 수 있나(복사본) → { vip, general }. 대기열에 서기 전엔 둘 다 true. 시험·확인용이에요. */
+  get eligibility() {
+    return { ...elig };
+  },
+
+  /** 마지막으로 짠 판매 시간표(복사본) → { t0: 짠 때, e: 내 차례가 오는 시각, react: 그때 내 반응(ms) } | 아직 안 짰으면 null. 시험·확인용이에요. */
+  get world() {
+    const w = worlds[worlds.length - 1];
+    return w ? { ...w } : null;
+  },
+
+  /** (시험·확인용) 이번 판 뽑기 값을 u(0 = 꼭 붙는 판 · 1 = 꼭 떨어지는 판)로 바꾸고, 지금(t)부터 판매 시간표를 다시 짜요.
+   *  줄을 선 뒤 내 차례가 오기 전에만 써요(이미 팔린 자리는 그대로예요). 아직 줄을 안 섰으면 false. */
+  forceLuck(u, t) {
+    need();
+    const w = worlds[worlds.length - 1];
+    if (!gateU || !w || !Number.isFinite(t)) return false;
+    const v = clamp01(Number(u) || 0);
+    gateU = { vip: v, general: v };
+    updateGate();
+    retime(t, w.e);
+    return true;
   },
 
   /** 줄 맨 뒤로 들어가요(새로고침·뒤로 가기의 대가). t 까지 누른 사람이 모두 내 앞이에요. */
@@ -640,6 +789,7 @@ export const sim = {
     updateGate();
     const rank = fitRank(sim.pressedBy(t));
     const ahead0 = Math.max(1, Math.round(rank - processedAt((t - openAt) / 1000)));
+    retime(t, entryMsOf(rank)); // 맨 뒤 순번에 맞춰 판매 시간표를 다시 짜요(보통 들어가기 전에 다 팔려요)
     return { rank, lateMs: Math.max(0, t - openAt), luckMs: 0, joinedAt: t, ahead0, pushedBack: 1 };
   },
 
@@ -681,6 +831,7 @@ export const sim = {
     ticket.rank = fitRank(Math.max(from, Math.min(Math.max(pressed, from), from + move)));
     myReact = Math.max(myReact, t - openAt); // 뒤로 밀리면 늦게 누른 것과 같아요
     updateGate();
+    retime(t, entryMsOf(ticket.rank)); // 밀린 순번에 맞춰 판매 시간표를 다시 짜요
     const after = sim.queueAt(ticket, t).ahead;
     ticket.ahead0 = Math.max(after, 1);
     ticket.pushedBack = (ticket.pushedBack || 0) + 1;
@@ -692,8 +843,7 @@ export const sim = {
   /** 그 날짜에 남은 자리 수(t 때). 내가 잡은 자리는 빼요. 풀린 표가 떠 있으면 그만큼 늘어요. */
   leftByDate(dateId, t) {
     need();
-    // 날짜 화면은 전체 숫자 그대로(winGate 로 막은 등급도 세요) — 매진은 구역·좌석 화면에서 보여요
-    return book[dateId] ? freeCount(dateId, 0, N, t, false) : 0;
+    return book[dateId] ? freeCount(dateId, 0, N, t) : 0;
   },
 
   /** 그 날짜·구역(조각 id)에 남은 자리 수(t 때). */
@@ -716,7 +866,7 @@ export const sim = {
   soldBy(t) {
     need();
     let n = 0;
-    for (const d of DATE_IDS) n += N - freeCount(d, 0, N, t, false); // 예매율은 진짜 팔림만
+    for (const d of DATE_IDS) n += N - freeCount(d, 0, N, t);
     return n;
   },
 
@@ -738,7 +888,7 @@ export const sim = {
     need();
     if (heldIndex(dateId, seatId) >= 0) return false;
     const i = seatIndex(seatId);
-    return i < 0 || !book[dateId] ? true : visSold(book[dateId], i, t);
+    return i < 0 || !book[dateId] ? true : soldNow(book[dateId], i, t);
   },
 
   /** 구역 좌석들의 t 때 모습: [{ id, row, num, x, y, want, soldAt, sold, mine }]. 좌석 지도 그릴 때 써요.
@@ -753,7 +903,7 @@ export const sim = {
       const i = z.first + k;
       const s = SEATS[i];
       const own = heldIndex(dateId, s.id) >= 0;
-      out[k] = { id: s.id, row: s.row, num: s.num, x: s.x, y: s.y, want: s.want, soldAt: b.first[i], sold: !own && visSold(b, i, t), mine: own };
+      out[k] = { id: s.id, row: s.row, num: s.num, x: s.x, y: s.y, want: s.want, soldAt: b.first[i], sold: !own && soldNow(b, i, t), mine: own };
     }
     return out;
   },
@@ -778,7 +928,7 @@ export const sim = {
     if (i < 0 || !b) return 1;
     if (heldIndex(dateId, seatId) >= 0) return 0;
     const lag = Math.max(0, Number(lagMs) || 0);
-    if (visSold(b, i, tapAt) || nextSale(b, i, tapAt) <= tapAt + lag) return 1;
+    if (soldNow(b, i, tapAt) || nextSale(b, i, tapAt) <= tapAt + lag || doomed(i)) return 1;
     const pWin = winChance(i); // judge 와 같은 계산(식이 있으면 식)
     return pWin != null ? 1 - pWin : grabOdds(dateId, i, tapAt, lag);
   },
@@ -815,7 +965,7 @@ export const sim = {
       const z = zoneById(zid);
       if (!z) continue;
       for (let i = z.first; i < z.first + z.count; i++) {
-        if (visSold(b, i, decideAt)) continue;
+        if (doomed(i) || soldNow(b, i, decideAt)) continue; // 떨어지는 판의 등급은 자동배정도 못 잡아요
         const key = SEATS[i].want + grabRng.range(0, 0.04);
         if (key > bestKey) {
           bestKey = key;
@@ -871,7 +1021,7 @@ export const sim = {
   /** 그 날짜가 다 팔리는 시각 ms(다 안 팔리면 Infinity). 풀린 표는 빼고 처음 다 팔린 때예요. */
   sellOutAt(dateId) {
     need();
-    return fullAt[dateId] ?? Infinity;
+    return book[dateId] ? fullOf(dateId) : Infinity;
   },
 };
 

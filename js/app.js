@@ -267,7 +267,8 @@ function saveLive() {
     simNow: clock.now(),
     s: {
       run: s.run, diff: s.diff, seed: s.seed, openAt: s.openAt,
-      createdAt: s.createdAt, log: s.log, time: s.time, trail: s.trail, loads: s.loads, lagMs: s.lagMs, lags: s.lags, gate: s.gate,
+      createdAt: s.createdAt, log: s.log, time: s.time, trail: s.trail, loads: s.loads, lagMs: s.lagMs, lags: s.lags,
+      gate: sim.gateState() || s.gate, // 자격 + 판매 시간표 기록(뒤로 밀린 것까지) — 늘 지금 것을 저장해요(12-04 밤)
     },
   };
   try {

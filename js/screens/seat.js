@@ -18,12 +18,13 @@
 //   - '터치 안 됨'(chaos.frozen) 동안은 지도도 안 바뀌어요(풀리면 다음 차례에 한꺼번에).
 //   - 좌석을 누르면 chaos.reactionDelay('seat') 뒤 sim.check → 실패면 '이미 선택된 좌석입니다.' 그사이 또 누르면(광클) 더 늦어져요.
 //   - [좌석선택완료] → '잠시만 기다려 주세요.'(chaos.reactionDelay('confirm')) → sim.tryGrab → 성공하면 session.seats · session.heldAt → 'pay'.
-//   풀어 주는 자리는 '지도 늦음(stale)'보다 먼저 풀린 것으로 적어서, 늦은 지도에도 연두로 보여요.
 // 진짜 매진(그 날짜가 다 팔렸고, 한동안 남아 있을 자리가 하나도 없음)이어도 막지 않고 이 화면에 들어와요(★★★ 3).
-//   - 거의 다 회색이고, 옛 배치도라 연두로 보이는 칸이 몇 개 있어요(방금까지 남아 있던 자리). 누르면 '이미 선택된 좌석입니다.'
-//   - 그렇게 3번 실패하거나 매진 상태로 20초가 지나면 "매진되었습니다." [확인]([data-test="modal-soldout"]) → ctx.finish(false, 'soldout').
+//   - 그 날짜가 다 팔리면 바로 "매진되었습니다." [확인]([data-test="modal-soldout"]) → ctx.finish(false, 'soldout').
+//     들어올 때 이미 매진이면 들어오자마자 떠요(12-04 사용자: "자리 다팔리면 바로 매진되었습니다 떠야지").
+//     예전의 '옛 배치도 연두 칸 몇 개 · 3번 실패 · 20초 기다리기'는 없앴어요 — 매진인데 연두로 보이는 가짜 칸은 없어요.
+//   - 늦은 지도(최대 십몇 초 옛 정보)에 빈자리가 아직 보여도 기다리지 않아요 — 지도가 따라잡을 때까지 기다리면 매진 뒤 몇 초~십몇 초 늦게 떠서요.
+//     1초마다 · ↻ 뒤 · 실패 창을 닫은 뒤에 봐요.
 //   - 좌석을 고르는 중·확인 중·다른 창이 떠 있으면 끝난 뒤에 띄워요.
-//   - ← 로 다른 구역에 가도 같은 날짜의 매진 기록(session.soldOutSeen = { date, since, fails })은 이어져요(새 화면은 적어도 8초).
 // 기록: ctx.bump('tries') 시도, ctx.bump('missed') 놓침, ctx.lag('sold', 0, 1) 이선좌 횟수, 들어왔는데 빈자리가 없으면 session.log.zone.empty += 1,
 //   자리를 잡으면 session.heldAt = 잡은 시각(흉내 시각 ms).
 
@@ -31,11 +32,7 @@ const CELL = 20; // 칸 크기(px)
 const GAP = 4; // 칸 사이
 const AISLE = 12; // 통로 더 띄우기
 const PITCH = CELL + GAP;
-const SOLD_TRIES = 3; // 매진일 때 이만큼 실패하면 "매진되었습니다."
-const SOLD_WAIT = 20000; // 매진 상태로 이만큼(흉내 ms) 지나면 "매진되었습니다."
-const SOLD_MIN_STAY = 8000; // 다른 구역으로 옮겨 와도 새 좌석 화면은 적어도 이만큼은 보여 줘요(매진 기록은 이어져요)
-const STEADY_MS = 10000; // 이만큼 넘게 남아 있을 자리가 하나도 없으면 진짜 매진(몇 초짜리 풀린 표는 안 쳐요)
-const GHOSTS = [3, 6]; // 매진일 때 옛 배치도에 연두로 남아 보이는 칸 수(최소, 최대)
+const STEADY_MS = 10000; // 이만큼 넘게 남아 있을 자리가 하나도 없으면 진짜 매진(몇 초짜리 풀린 표는 안 쳐요) — 진짜 매진이면 기다리지 않고 바로 "매진되었습니다."
 
 export default {
   mount(el, ctx) {
@@ -56,14 +53,10 @@ export default {
     let extraTaps = 0; // 기다리는 사이 더 누른 횟수(광클)
     let busy = false;
     let popup = false; // '이미 선택된 좌석입니다.' 같은 창이 떠 있나
-    let soldSince = null; // 진짜 매진을 처음 본 때
-    let soldFails = 0; // 매진인 동안 실패한 횟수
     let ending = false; // "매진되었습니다."를 띄웠나
     const known = new Set(); // 눌러 봐서 팔린 걸 안 좌석(지도를 새로 받기 전까지 회색)
-    const ghosts = new Set(); // 매진인데 옛 배치도라 연두로 보이는 좌석(누르거나 ↻ 하면 회색)
     const cells = new Map(); // 좌석 id → 단추
     const rowEls = [];
-    const pieceIds = pieces.map((p) => p.id);
 
     /** 진짜 매진: 그 날짜가 한 번 다 팔렸고, 지금 STEADY_MS 넘게 남아 있을 자리가 하나도 없어요(몇 초짜리 풀린 표만 가끔). */
     const soldOutNow = (t) => t >= sim.sellOutAt(s.date) && sim.realLeft(s.date, t, { before: 0, keepMs: STEADY_MS }) === 0;
@@ -119,7 +112,7 @@ export default {
     el.append(tool, notice, scroller, more);
 
     // ── 그리기
-    const isSoldShown = (id, st) => known.has(id) || (st.sold && !ghosts.has(id));
+    const isSoldShown = (id, st) => known.has(id) || st.sold;
     let paintRank = new Map(); // 칸마다 칠해지는 차례(지도를 받을 때마다 무작위로 섞어요)
     let paintOrder = []; // 칠해지는 차례대로 좌석 id
     let paintedCount = 0; // 지금까지 칠해진 칸 수(차례가 이보다 앞인 칸만 칠해져 보여요)
@@ -218,27 +211,10 @@ export default {
       return free;
     }
 
-    /** 매진일 때 옛 배치도에 남아 보이는 칸: 이 구역에서 가장 늦게 팔린(마지막까지 남아 있던) 자리 몇 개. */
-    function pickGhosts(t) {
-      const sold = [];
-      for (const id of pieceIds) for (const st of sim.seatsOf(s.date, id, t)) if (st.sold && !st.mine) sold.push(st);
-      if (!sold.length) return;
-      sold.sort((a, b) => b.soldAt - a.soldAt);
-      const n = Math.min(sold.length, GHOSTS[0] + Math.floor(ctx.rng.next() * (GHOSTS[1] - GHOSTS[0] + 1)));
-      const pool = sold.slice(0, Math.min(sold.length, n * 3));
-      while (ghosts.size < n && pool.length) {
-        const k = Math.floor(ctx.rng.next() * pool.length);
-        ghosts.add(pool[k].id);
-        pool.splice(k, 1);
-      }
-    }
-
     const stale = chaos.reactionDelay('stale');
     // 지도가 몇 초 옛날 정보예요(사례 16). 기다린 시간이 아니라서 횟수만 적어요(구역↔좌석을 오가도 순위 시간이 줄지 않게).
     if (stale > 0) ctx.lag('stale', 0, 1);
     const enterAt = clock.now();
-    // 풀린 때를 지도 늦음보다 앞으로 잡아서(before) 늦은 지도에도 연두로 보여요.
-    if (soldOutNow(enterAt)) pickGhosts(enterAt - stale);
     const paintWait = chaos.reactionDelay('paint');
     // '터치 안 됨'으로 멈춰 있으면 칠하기는 멈춤이 풀린 뒤부터예요(멈춘 앱은 그리지도 않아요 — 두 렉이 겹쳐 두 번 빠지지 않게)
     const paintHold = chaos.frozenLeft();
@@ -247,32 +223,22 @@ export default {
     const firstMap = mapGen;
     if (paintWait > 0) ctx.after(paintHold + paintWait, () => mapGen === firstMap && ctx.lag('paint', paintWait, 1));
 
-    // ── 진짜 매진이면: 3번 실패하거나 20초 → "매진되었습니다." [확인] → 결과(실패 'soldout')
+    // ── 진짜 매진이면 바로: "매진되었습니다." [확인] → 결과(실패 'soldout')
     async function endSoldOut() {
       ending = true;
       busy = true;
       const v = await ctx.modal({ body: '매진되었습니다.', actions: [{ label: '확인', value: 'soldout', main: true }], className: 'st-alert' });
       if (v === 'soldout') ctx.finish(false, 'soldout');
     }
+    /** t 때 진짜 매진이면 바로 "매진되었습니다."를 띄워요(늦은 지도에 빈자리가 보여도 기다리지 않아요).
+     *  아직 아니면 그냥 돌아가요 — 1초마다 · ↻ 뒤 · 실패 창을 닫은 뒤에 다시 불러요. */
     function watchSold(t) {
-      if (ending) return;
-      if (!soldOutNow(t)) {
-        soldSince = null;
-        soldFails = 0;
-        s.soldOutSeen = null;
-        return;
-      }
-      if (soldSince == null) {
-        // 구역을 옮겨 다녀도(← → 다른 구역) 같은 날짜의 매진 기록은 이어져요. 새 좌석 화면에선 적어도 SOLD_MIN_STAY 는 볼 수 있게.
-        const prev = s.soldOutSeen && s.soldOutSeen.date === s.date ? s.soldOutSeen : null;
-        soldSince = prev ? Math.max(prev.since, t - SOLD_WAIT + SOLD_MIN_STAY) : t;
-        soldFails = prev ? Math.min(prev.fails, SOLD_TRIES - 1) : 0;
-      }
-      s.soldOutSeen = { date: s.date, since: soldSince, fails: soldFails };
+      if (ending || !ctx.alive()) return; // 이미 띄웠거나, 화면이 내려간 뒤(실패 창이 떠 있을 때 나가기·뒤로 가기)면 안 띄워요
+      if (!soldOutNow(t)) return;
       if (picked || pending || busy || popup) return; // 고르는 중·확인 중·창이 떠 있으면 끝난 뒤에
-      if (soldFails >= SOLD_TRIES || t - soldSince >= SOLD_WAIT) endSoldOut();
+      endSoldOut();
     }
-    watchSold(enterAt);
+    watchSold(enterAt); // 들어올 때 이미 매진이면 들어오자마자 떠요
 
     // 몇 초마다 서버에서 (조금 늦은) 새 정보가 와요 → 칸이 한꺼번에 툭 바뀌어요. 시간은 거꾸로 가지 않아요.
     ctx.every(1000, (t) => {
@@ -285,15 +251,9 @@ export default {
       watchSold(t);
     });
 
-    /** 실패 창(실제 앱 말투). 매진인 동안의 실패는 세어 두었다가 3번이면 "매진되었습니다."로 가요. */
+    /** 실패 창(실제 앱 말투). [확인]으로 닫은 뒤 매진인지 바로 다시 봐요(진짜 매진이면 "매진되었습니다."). */
     const failPopup = async (text) => {
-      popup = true; // (아래 watchSold 가 여기서 "매진되었습니다."를 먼저 띄우지 않게)
-      const now = clock.now();
-      if (soldOutNow(now)) {
-        if (soldSince == null) watchSold(now); // 매진 기록 시작(이어 가기)
-        soldFails++;
-        if (s.soldOutSeen) s.soldOutSeen.fails = soldFails;
-      }
+      popup = true; // (이 창이 떠 있는 동안 watchSold 가 "매진되었습니다."를 겹쳐 띄우지 않게)
       await ctx.modal({ body: text, actions: [{ label: '확인', value: 'ok', main: true }], className: 'st-alert' });
       popup = false;
       watchSold(clock.now());
@@ -388,9 +348,8 @@ export default {
       l.close();
       if (wait > 0) ctx.lag('remap', 0, 1); // 내가 고른 행동이라 로딩 시간은 렉으로 빼지 않아요(횟수만 — '좌석 새로고침')
       busy = false;
-      ghosts.clear(); // 새로 받은 지도엔 옛 연두 칸이 없어요
       loadMap(Math.max(mapAt, clock.now() - chaos.reactionDelay('stale')), chaos.reactionDelay('paint') * 0.4);
-      watchSold(clock.now());
+      watchSold(clock.now()); // 진짜 매진이면 바로 "매진되었습니다."
     });
 
     // ── 잔여좌석보기 / 좌석가격보기(작은 창)
