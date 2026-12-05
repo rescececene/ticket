@@ -168,7 +168,7 @@ export default {
       ),
     );
     const facts = [];
-    // 처음 대기 순서 = 대기 화면에서 처음 본 숫자(건너뛴 판은 누른 순간 순번의 0.6배) — 순위 서버로 보내는 값과 같아요
+    // 처음 대기 순서 = 대기 화면에서 처음 본 숫자(건너뛴 판은 누른 순간 순번의 0.1배) — 순위 서버로 보내는 값과 같아요
     if (sum.queueShown != null) facts.push(['처음 대기 순서', `${fmt.num(sum.queueShown)}번째`, 'queue-first']);
     facts.push(['보안문자 틀림', `${sum.captchaWrong}번`]);
     facts.push(['좌석 누른 횟수', sum.seatMissed > 0 ? `${sum.seatTries}번 · 놓침 ${sum.seatMissed}번` : `${sum.seatTries}번`]);

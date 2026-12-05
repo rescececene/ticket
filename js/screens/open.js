@@ -244,7 +244,6 @@ export default {
             writeNetCache(ms);
             if (pressed) return;
             L.netProbeMs = ms;
-            ctx.save(); // 새로고침해도 이어지게 바로 적어요
           })
           .catch(() => {});
       }
@@ -360,7 +359,6 @@ export default {
     const openBook = (t) => {
       openedAt = keptOpened != null ? Math.min(keptOpened, t) : Math.min(t, Math.max(serverAt, lastFrame + FRAME_GRACE_MS));
       L.openedAt = openedAt;
-      setTimeout(() => ctx.save(), 0); // 열린 때를 바로 적어 둬요(새로고침해도 그대로 쓰게)
       book.classList.remove('is-off');
       book.setAttribute('aria-disabled', 'false');
       sheet.setReady(true); // 시트 "티켓 예매하기"도 같은 때 살아나요('새로고침해야 열림'이면 ↻ 뒤 같이)
@@ -463,7 +461,6 @@ export default {
       ctx.log({ lateMs: reactMs, reactMs, btnLateMs, netMs, netSource, rankLateMs, lagMs: info.lagMs, via: info.source, taps: last ? last.taps : 1 });
       // 서버가 받은 때는 단추가 반응한 때(firedAt)예요. 보장은 없어요(12-04 — 빨라도 좌석 경쟁에서 질 수 있어요).
       s.ticket = ctx.sim.joinQueue(rankLateMs, info.firedAt, { reactMs });
-      s.gate = ctx.sim.gateState(); // 한 판 한 번 뽑기 자격 — 새로고침해도 이어 가게(app.js saveLive · resumeLive)
       s.log.queue.rank = s.ticket.rank;
       goIn();
     }

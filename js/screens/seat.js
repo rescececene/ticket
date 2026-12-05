@@ -239,8 +239,8 @@ export default {
     // 지도가 몇 초 옛날 정보예요(사례 16). 기다린 시간이 아니라서 횟수만 적어요(구역↔좌석을 오가도 순위 시간이 줄지 않게).
     if (stale > 0) ctx.lag('stale', 0, 1);
     const enterAt = clock.now();
-    // 좌석 화면을 처음 본 때 — 떨어지는 판이면 그때부터 남은 자리가 빨리 빠져요(sim.seatView, 12-04 밤). 새로고침 대비로 바로 적어 둬요.
-    if (sim.seatView(enterAt)) ctx.save();
+    // 좌석 화면을 처음 본 때 — 떨어지는 판이면 그때부터 남은 자리가 빨리 빠져요(sim.seatView, 12-04 밤).
+    sim.seatView(enterAt);
     const paintWait = chaos.reactionDelay('paint');
     // '터치 안 됨'·접속자 많음 창이 있으면 칠하기는 그게 끝난 뒤부터예요(멈춘 앱은 그리지도 않아요 — 두 렉이 동시에 흘러 두 번 빠지지 않게, 12-05 검수 A4-6)
     const calm = chaos.whenCalm();

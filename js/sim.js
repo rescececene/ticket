@@ -16,7 +16,7 @@
 // - 내 판의 판매 시간표(world, 12-04 밤): 떨어진 등급을 회색으로 가리지 않아요(사용자: "예매율 2%인데 다 매진되어있는건 뭐야" ·
 //   "니가 말해준 예매확률이랑 남아있는 좌석수가 맞지않는거같아" · "자리 다팔리면 바로 매진되었습니다 떠야지"). 대신 줄을 설 때마다
 //   (joinQueue · joinEnd · pushBack) 아직 안 팔린 자리의 팔리는 시각을 새로 짜요(retime):
-//     · 내가 들어가는 순간(대기열 끝), 등급마다 남은 자리 비율 = 그 반응의 성공 확률(winGate 표 — 0.1초면 VIP 25%·일반석 35%).
+//     · 내가 들어가는 순간(대기열 끝), 등급마다 남은 자리 비율 = 그 반응의 성공 확률(winGate 표 — 0.1초면 VIP 60%·일반석 80%).
 //     · 들어간 뒤 남은 자리는 VIP 200초·일반석 260초에 걸쳐 천천히 팔려요(붙는 판 · 떨어지는 판 같아요 — 좌석 화면에 닿을 때 남은 자리가 판을 가리지 않고 확률 근처).
 //     · 떨어지는 판: 좌석 화면을 처음 볼 때(seatView)부터 남은 자리가 VIP 27초·일반석 40초 안에 다 팔려요(처음에 확 빠지고 외톨이 자리 몇 개가 끝까지).
 //       (12-05 사용자 "추천": 75초 동안 이선좌를 평균 15번 보던 것을 7~8번쯤으로)
@@ -101,13 +101,15 @@ export const PARAMS = Object.freeze({
   // 12-04 사용자 목표에 맞춘 지옥(tests/calibrate.mjs 로 보정 — '보통 사람': 들어간 뒤 좌석까지 30~50초, 버튼 늦게 켜짐 렉 포함).
   //   "0.3초이하로안되는데" → 시간 칸 10배(사람 반응·먹통 렉 때문에 0.01초대는 아무도 못 닿음): 몰림 곡선 pressCurve 0.1초 25% · 0.2초 34% · 0.5초 61% · 1초 80% …(대기 5만 명 중)
   //   "이선좌 너무 높은데 30%정도로" + 성공률 그대로 + "0.01초여도 최대 VIP 10%·일반석 15%" → 한 판에 한 번 뽑기(winGate):
-  //   반응 0.1초 VIP 25%·일반 35%(최대) / 0.2초 20%·30% / 0.5초 10%·20% / 1초 2%·10% / 2초 1%·7% / 3초 0.5%·4% / 5초 이상 0.1%·1%(자격 = 성공률)
+  //   반응 0.1초 VIP 60%·일반 80%(최대) / 0.2초 40%·60% / 0.5초 15%·30% / 1초 2%·10% / 2초 1%·7% / 3초 0.5%·4% / 5초 이상 0.1%·1%(자격 = 보장 판)
+  //   (12-05 사용자 "10판 중 8판은 보장해 줘" · "빠른 쪽만 올리기" — 그 전 0.1초 25·35 / 0.2초 20·30 / 0.5초 10·20, 1초부터는 그대로)
+  //   drainPerSec 300 → 375(12-05 "대기열 시간 20% 정도 줄여 줄래": 0.1초 43초 → 약 34초 · 1초 137초 → 약 110초)
   //   (12-04 밤 사용자 표 "이렇게가자". 5초 넘게 늦어도 — 새로고침으로 맨 뒤로 가도 — 0.1%·1% 는 남아요. 그 전: VIP 10·7·3·0 · 일반 15·11·9·3·1 — 디시에 올린 첫 짤 숫자)
-  //   자격 뽑기는 새로고침해도 되살려요(app.js saveLive·resumeLive · sim.gateState/restoreGate).
+  //   자격 뽑기 상태는 sim.gateState/restoreGate 로 꺼내고 되살릴 수 있어요(시험용 — 12-05부터 새로고침하면 처음 화면이라 앱은 안 써요).
   //   붙는 판이면 빈자리를 누를 때 70% 로 잡혀요. 떨어지는 판이면 그 등급은 늘 이선좌 → 1분 안에 매진(world — 맨 위 '내 판의 판매 시간표').
   //   아래 buyRate · vipShare · shopScale 은 내가 줄을 서기 전의 '자연 판매'에만 써요(줄을 서면 world 가 시간표를 새로 짜요).
   //   자연 판매: 사 가는 사람 20%, 그중 VIP 를 노리는 사람 60%(VIP 가 먼저 다 팔려요), 고르는 시간 12초 + 감마(2, 40). 풀린 표(취소표)는 없어요.
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 300, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 200, general: 260 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], startMs: 3000 }, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 25], [0.1, 25], [0.2, 20], [0.5, 10], [1, 2], [2, 1], [3, 0.5], [5, 0.1]], general: [[0, 35], [0.1, 35], [0.2, 30], [0.5, 20], [1, 10], [2, 7], [3, 4], [5, 1]] }, winTable: { vip: [[0, 70]], general: [[0, 70]] }, winTaps: { vip: 1, general: 1 } }),
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 375, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 200, general: 260 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], startMs: 3000 }, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 60], [0.1, 60], [0.2, 40], [0.5, 15], [1, 2], [2, 1], [3, 0.5], [5, 0.1]], general: [[0, 80], [0.1, 80], [0.2, 60], [0.5, 30], [1, 10], [2, 7], [3, 4], [5, 1]] }, winTable: { vip: [[0, 70]], general: [[0, 70]] }, winTaps: { vip: 1, general: 1 } }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -142,12 +144,33 @@ function lateShare(sec) {
  *  아주 빠른 손 8% · 보통 72%(1초 안팎) · 늦게 오는 꼬리 20%.
  *  지옥(빠른 사람 76,000명)이면 0.15초 ≈ 3,500번째, 0.25초 ≈ 7,700번째, 0.35초 ≈ 1만 2천, 0.45초 ≈ 1만 6천, 1초 ≈ 3만 6천 번째.
  *  1.5초 뒤부터는 늦게 온 사람(lateUsers)도 줄에 붙어요 → arrivedAt. */
-/** 화면에 보이는 대기 순번은 실제 계산의 0.6배예요(11-27 사용자: "대기 순번 숫자만 좀 더 낮춰 주자, 기분 좋게"). 난이도·판매는 그대로예요.
+/** 화면에 보이는 대기 순번은 실제 계산의 0.1배예요(11-27 0.6배 "기분 좋게" → 12-05 사용자 "1만 넘으면 불가라고 볼 것 같아" ·
+ *  "대기순번 배율을 0.1배로"). 0.1초 ≈ 1,250번 · 1초 ≈ 4,000번 · 맨 끝도 6,000번 아래. 난이도·판매는 그대로예요.
  *  shownRank(앞 사람 수) → 화면에 보이는 '○번째'(1부터). */
-export const RANK_SHOW = 0.6;
+export const RANK_SHOW = 0.1;
 export function shownRank(ahead) {
   const n = Number(ahead);
   return ahead == null || !Number.isFinite(n) ? null : Math.max(1, Math.round((Math.max(0, n) + 1) * RANK_SHOW));
+}
+
+/** '현재 대기인원'이 쌓이는 모양(12-05 사용자: "들어가자마자 5만 명씩 쌓여 있는 게 맞나? 시간이 갈수록 쌓여야지" · 11-26 "4~5만 명").
+ *  사람들이 오픈 뒤 차츰 와서(빠르기 CROWD_TAU_SEC) 33초쯤 모두(5만 8천 명) 와 있어요: 2초 약 9천 → 10초 약 3만 → 30~45초 4만~4만 6천
+ *  → 그 뒤로는 들어가는 사람만 있어 줄어요. 화면 숫자만이고 순번·판매는 그대로예요. */
+const CROWD_TAU_SEC = 12;
+const CROWD_FILL = 1.07; // 1 − e^(−t/12) 가 0.935(약 33초)가 되면 모두 와 있어요
+
+/** 오픈 뒤 sec 초에 줄에 서 있는 사람(화면 '현재 대기인원'용). 같은 시각이면 누구에게나 같아요. */
+function crowdAt(sec) {
+  if (!(sec > 0)) return 0;
+  const came = (P.users + (P.lateUsers || 0)) * Math.min(1, CROWD_FILL * (1 - Math.exp(-sec / CROWD_TAU_SEC)));
+  return Math.max(0, Math.round(came - processedAt(sec)));
+}
+
+/** 화면 '현재 대기인원' — 줄에 서 있는 사람(queueAt 의 crowd). 내 순번보다 작게 보이지는 않아요. */
+export function shownWaiting(st) {
+  const mine = shownRank(st && st.ahead) ?? 1;
+  const crowd = Number(st && st.crowd);
+  return Math.max(mine, Number.isFinite(crowd) ? Math.round(crowd) : 0);
 }
 
 export function pressedShare(sec) {
@@ -870,8 +893,8 @@ export const sim = {
     return { rank, lateMs: late, luckMs, joinedAt: at, ahead0, pushedBack: 0 };
   },
 
-  /** 이번 판 자격 상태(새로고침해도 이어 가게 판 기록에 저장해요 — app.js saveLive). 아직 대기열에 안 섰으면 null.
-   *  worlds: 판매 시간표를 새로 짠 기록 — restoreGate 가 똑같이 다시 짜서 새로고침 앞뒤 예매율이 같아요. */
+  /** 이번 판 자격 상태(시험 · 되살리기용 — 12-05부터 앱은 새로고침하면 처음 화면이라 안 써요). 아직 대기열에 안 섰으면 null.
+   *  worlds: 판매 시간표를 새로 짠 기록 — restoreGate 가 똑같이 다시 짜서 되살린 앞뒤 예매율이 같아요. */
   gateState() {
     return gateU ? { u: { vip: gateU.vip, general: gateU.general }, react: myReact, worlds: worlds.slice(0, WORLDS_MAX).map((w) => ({ ...w })), acts: acts.slice(-ACTS_MAX).map((a) => [...a]) } : null;
   },
@@ -955,7 +978,7 @@ export const sim = {
   },
 
   /** t 때 대기열 모습. 숫자는 계단처럼(멈칫했다가 한꺼번에) 줄어요.
-   *  { ahead: 내 앞 사람, behind: 내 뒤 사람, total: 지금까지 누른 사람,
+   *  { ahead: 내 앞 사람, behind: 내 뒤 사람, total: 지금까지 누른 사람, crowd: 화면 '현재 대기인원'(시간이 갈수록 쌓여요 — crowdAt),
    *    progress: 0~1, etaMs: 예상 남은 시간, done: 내 차례가 왔나 }
    *  순번이 끝까지 갈 수 있는 범위를 넘었으면(손으로 만든 표 등) 그 안으로 쳐요 — 대기열은 언젠가 꼭 끝나요. */
   queueAt(ticket, t) {
@@ -969,7 +992,7 @@ export const sim = {
     const ahead = Math.max(0, Math.round(rank - processedAt(sec)), waitAhead);
     const behind = Math.max(0, total - rank - 1);
     const progress = ticket.ahead0 > 0 ? clamp01(1 - ahead / ticket.ahead0) : 1;
-    return { ahead, behind, total, progress, etaMs: (ahead / P.drainPerSec) * 1000, done: ahead === 0 };
+    return { ahead, behind, total, crowd: crowdAt(sec), progress, etaMs: (ahead / P.drainPerSec) * 1000, done: ahead === 0 };
   },
 
   /** 예매율: 3일 합친 전체 좌석 중 t 때 팔린 자리(결제 끝남 + 남이 잡고 있음 + 내 자리) 비율(0~1).

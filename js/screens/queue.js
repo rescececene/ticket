@@ -14,9 +14,9 @@
 //   안 바꿔요(멈칫). 렉이 꺼져 있으면(?chaos=0) 1초마다. 숫자는 늘 진하게 보여요(흐려지는 깜빡임 없음 — css/queue.css).
 //   차례가 오면(멈칫과 상관없이) 바로 'date' 로 가요. 들어올 때 이미 차례면 바로 가요.
 //   다른 앱에 갔다 와도 60초 안이면 그대로예요. 60초 넘게 나가 있었으면 sim.pushBack(… force)으로 뒤로 밀려요(재접속).
-//   새로고침·뒤로 가기는 app.js 가 맨 뒤로 보내 줘요(data.reason 'refresh' | 'back'). 안내 글은 따로 안 띄워요(실제 화면처럼).
+//   뒤로 가기는 app.js 가 맨 뒤로 보내 줘요(data.reason 'back'). 새로고침은 처음 화면으로 가요(12-05). 안내 글은 따로 안 띄워요(실제 화면처럼).
 //   '대기열 멈칫' 렉 기록은 chaos.queueHiccup 이 숫자가 한참 멈출 때 'queue' 로 바로 적어요.
-//   '현재 대기인원' = 앞사람 + 나 + 뒷사람(sim.queueAt 의 behind — 늦게 온 사람이 줄 뒤에 붙으면 저절로 늘어요).
+//   '현재 대기인원' = 그 시각 줄에 서 있는 사람(sim.queueAt 의 crowd — 오픈 뒤 시간이 갈수록 쌓였다가 줄어요. 내 순번보다 작게는 안 보여요).
 
 const POLL_MS = 1000; // 순번을 다시 묻는 기본 간격(흉내 시간)
 const RETRY_MS = 300; // 다른 이동과 겹쳐 못 넘어갔을 때 다시 해 보는 간격
@@ -33,7 +33,7 @@ export function ratePct(share) {
   return Math.min(99, Math.round(x * 100));
 }
 
-import { shownRank } from '../sim.js';
+import { shownRank, shownWaiting } from '../sim.js';
 export default {
   mount(el, ctx) {
     const { h, fmt, sim, clock, chaos, show } = ctx;
@@ -87,7 +87,7 @@ export default {
       const mine = ahead + 1; // 나의 대기순서
       const first = Math.max(1, (Number(ticket.ahead0) || 0) + 1); // 처음 순번
       const p = Math.max(BAR_MIN, Math.min(1, 1 - mine / first));
-      const shown = shownRank(ahead) ?? mine; // 보이는 순번(실제의 0.6배)
+      const shown = shownRank(ahead) ?? mine; // 보이는 순번(실제의 0.1배)
       num.textContent = fmt.num(shown);
       num.dataset.ahead = String(ahead);
       // 처음 그린 숫자를 적어 둬요 → 결과 화면 '처음 대기 순서' · 순위 서버 queue_rank 가 이 숫자(12-05 검수: 결과가 화면에서 본 적 없는
@@ -98,7 +98,7 @@ export default {
       fill.style.width = `${(p * 100).toFixed(2)}%`;
       bar.dataset.p = p.toFixed(3);
       bar.setAttribute('aria-valuenow', String(Math.round(p * 100)));
-      const people = Math.max(shown, ahead + 1 + st.behind);
+      const people = shownWaiting(st); // 줄에 서 있는 사람 — 오픈 뒤 시간이 갈수록 쌓였다가 줄어요(sim crowdAt)
       waiting.textContent = fmt.people(people);
       waiting.dataset.n = String(people);
       const pct = ratePct(sim.soldShare(t));
@@ -177,7 +177,6 @@ export default {
         sim.pushBack(ticket, t, undefined, { force: true });
         ctx.bump('pushedBack');
         ctx.lag('refresh', 0, 1);
-        ctx.save(); // 밀린 순번 · 새 판매 시간표를 바로 적어 둬요(그 뒤 새로고침해도 이어지게 — 12-04 밤 검토)
       }
       const st = sim.queueAt(ticket, t);
       render(st, t);
