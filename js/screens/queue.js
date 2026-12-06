@@ -16,7 +16,7 @@
 //   다른 앱에 갔다 와도 60초 안이면 그대로예요. 60초 넘게 나가 있었으면 sim.pushBack(… force)으로 뒤로 밀려요(재접속).
 //   뒤로 가기는 app.js 가 맨 뒤로 보내 줘요(data.reason 'back'). 새로고침은 처음 화면으로 가요(12-05). 안내 글은 따로 안 띄워요(실제 화면처럼).
 //   '대기열 멈칫' 렉 기록은 chaos.queueHiccup 이 숫자가 한참 멈출 때 'queue' 로 바로 적어요.
-//   '현재 대기인원' = sim.queueAt 의 crowd(같은 시각이면 누구에게나 같음 — 1만 안팎에서 시작해 4만~5만까지 늘기만 해요. 내 순번보다 작게는 안 보여요).
+//   '현재 대기인원' = sim.queueAt 의 crowd(같은 시각이면 누구에게나 같음 — 1만 5천 안팎에서 시작해 6만~7만 5천까지 늘기만 해요(12-06 1.5배). 내 순번보다 작게는 안 보여요).
 
 const POLL_MS = 1000; // 순번을 다시 묻는 기본 간격(흉내 시간)
 const RETRY_MS = 300; // 다른 이동과 겹쳐 못 넘어갔을 때 다시 해 보는 간격
@@ -98,7 +98,7 @@ export default {
       fill.style.width = `${(p * 100).toFixed(2)}%`;
       bar.dataset.p = p.toFixed(3);
       bar.setAttribute('aria-valuenow', String(Math.round(p * 100)));
-      const people = shownWaiting(st); // 오픈 뒤 시간이 갈수록 늘어요(1만 안팎 → 4만~5만, sim crowdAt)
+      const people = shownWaiting(st); // 오픈 뒤 시간이 갈수록 늘어요(1만 5천 안팎 → 6만~7만 5천, sim crowdAt)
       waiting.textContent = fmt.people(people);
       waiting.dataset.n = String(people);
       const pct = ratePct(sim.soldShare(t));
