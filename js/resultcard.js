@@ -385,7 +385,7 @@ export function dateText(dateId) {
 // ── 처음 대기 순서 ───────────────────────────────────────────
 /** 화면에 보인 '처음 대기 순서'(1부터) | null.
  *  대기 화면이 처음 그린 숫자(log.queue.firstShown — queue.js 가 적어요)가 있으면 그것(12-05 검수: 결과 숫자가 화면에서 본 적 없는
- *  더 큰 숫자였어요). 대기 화면을 건너뛴 판은 [예매하기]를 누른 순간 순번의 0.1배(shownRank). 순위 서버 queue_rank(board.js)와 같아요. */
+ *  더 큰 숫자였어요). 대기 화면을 건너뛴 판은 [예매하기]를 누른 순간 순번의 0.15배(shownRank — 12-06). 순위 서버 queue_rank(board.js)와 같아요. */
 export function queueShownOf(s) {
   const q = (s && s.log && s.log.queue) || {};
   const first = q.firstShown;

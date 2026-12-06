@@ -87,7 +87,7 @@ export default {
       const mine = ahead + 1; // 나의 대기순서
       const first = Math.max(1, (Number(ticket.ahead0) || 0) + 1); // 처음 순번
       const p = Math.max(BAR_MIN, Math.min(1, 1 - mine / first));
-      const shown = shownRank(ahead) ?? mine; // 보이는 순번(실제의 0.1배)
+      const shown = shownRank(ahead) ?? mine; // 보이는 순번(실제의 0.15배 — 12-06)
       num.textContent = fmt.num(shown);
       num.dataset.ahead = String(ahead);
       // 처음 그린 숫자를 적어 둬요 → 결과 화면 '처음 대기 순서' · 순위 서버 queue_rank 가 이 숫자(12-05 검수: 결과가 화면에서 본 적 없는
