@@ -16,7 +16,7 @@
 //   다른 앱에 갔다 와도 60초 안이면 그대로예요. 60초 넘게 나가 있었으면 sim.pushBack(… force)으로 뒤로 밀려요(재접속).
 //   뒤로 가기는 app.js 가 맨 뒤로 보내 줘요(data.reason 'back'). 새로고침은 처음 화면으로 가요(12-05). 안내 글은 따로 안 띄워요(실제 화면처럼).
 //   '대기열 멈칫' 렉 기록은 chaos.queueHiccup 이 숫자가 한참 멈출 때 'queue' 로 바로 적어요.
-//   '현재 대기인원' = sim.queueAt 의 crowd(같은 시각이면 누구에게나 같음 — 처음 보일 때 3천~5천 명에서 시작해 점점 쌓여 끝까지 6만 6천 아래 — 늘기만 해요(12-07). 내 순번보다 작게는 안 보여요).
+//   '현재 대기인원' = sim.queueAt 의 crowd(같은 시각이면 누구에게나 같음 — 처음 그린 때 5천 아래(3,600~4,800)에서 시작해 내 차례가 거의 올 때 5만 — 내 기다림에 맞춰 늘기만 해요(12-07, crowdFor). 내 순번보다 작게는 안 보여요).
 
 const POLL_MS = 1000; // 순번을 다시 묻는 기본 간격(흉내 시간)
 const RETRY_MS = 300; // 다른 이동과 겹쳐 못 넘어갔을 때 다시 해 보는 간격
@@ -33,7 +33,7 @@ export function ratePct(share) {
   return Math.min(99, Math.round(x * 100));
 }
 
-import { shownRank, shownWaiting } from '../sim.js';
+import { shownRank, shownWaiting, crowdFor } from '../sim.js';
 export default {
   mount(el, ctx) {
     const { h, fmt, sim, clock, chaos, show } = ctx;
@@ -82,6 +82,8 @@ export default {
       h('p', { class: 'q-practice', 'data-test': 'queue-practice' }, '대기열 숫자는 연습이니 신경 쓰지 말고, 예매 과정에 익숙해져 보세요!'),
     );
 
+    let crowdFrom = null; // '현재 대기인원' 시작점 — 이 화면을 처음 그린 때(흉내 ms)
+    let crowdTop = 0; // 지금까지 보인 가장 큰 값(뒤로 밀려도 줄지 않게)
     const render = (st, t) => {
       const ahead = st.ahead;
       const mine = ahead + 1; // 나의 대기순서
@@ -98,7 +100,11 @@ export default {
       fill.style.width = `${(p * 100).toFixed(2)}%`;
       bar.dataset.p = p.toFixed(3);
       bar.setAttribute('aria-valuenow', String(Math.round(p * 100)));
-      const people = shownWaiting(st); // 오픈 뒤 시간이 갈수록 늘어요(처음 3천~5천 → 40초 약 3만 9천 → 6만 6천 아래, sim crowdAt)
+      // 12-07: 처음 그린 때 5천 아래(3,600~4,800) → 내 기다림의 92%가 지나면 5만 — 시간에 고르게 · 줄지 않게(sim crowdFor)
+      if (crowdFrom == null) crowdFrom = t;
+      crowdTop = Math.max(crowdTop, crowdFor(t, crowdFrom, st.entryAt, ticket.rank));
+      const people = shownWaiting({ ...st, crowd: crowdTop });
+      if (q.firstWaiting == null && !st.done && !(s.log.open && s.log.open.skipQueue)) q.firstWaiting = people; // 처음 그린 '현재 대기인원'(시험이 봐요)
       waiting.textContent = fmt.people(people);
       waiting.dataset.n = String(people);
       const pct = ratePct(sim.soldShare(t));

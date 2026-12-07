@@ -222,6 +222,9 @@ export default {
     const enterAt = clock.now();
     // 좌석 화면을 처음 본 때 — 떨어지는 판이면 그때부터 남은 자리가 빨리 빠져요(sim.seatView, 12-04 밤).
     sim.seatView(enterAt);
+    // 다른 구역으로 옮겨 왔으면 가끔 취소표가 풀려요(12-07 — 떨어지는 판이어도 30% 판, 한 판에 한 번). 그리기 전에 불러야 지도에 바로 보여요.
+    const cancel = typeof sim.enterZone === 'function' ? sim.enterZone(s.date, zone.id, enterAt) : null;
+    if (cancel) s.log.zone.cancel = (s.log.zone.cancel || 0) + cancel.seats.length;
     if (loadMap(enterAt - stale) === 0) s.log.zone.empty = (s.log.zone.empty || 0) + 1;
 
     // ── 진짜 매진이면 바로: "매진되었습니다." [확인] → 결과(실패 'soldout')

@@ -11,7 +11,8 @@
 //   (걸린 시간은 app.js 가 time.captcha 에 적어요).
 //   틀릴 때마다 session.log.captcha.wrongs 에 { answer: 정답, typed: 친 글(대문자·빈칸 뺀 것) } — 처음 5개까지(결과 화면 '정답 ○ · 친 글 ○').
 //   그림이 아직 안 떴을 때 낸 거면 answer 는 ''.
-// 렉: 가끔 그림이 늦게 떠요(paint — '터치 안 됨'·접속자 많음 창이 끝난 뒤부터, chaos.whenCalm) · [입력완료]는 늦게 먹히고(ctx.tap)
+// 렉: 가끔 그림이 늦게 떠요(paint — 접속자 많음 창이 끝난 뒤부터, chaos.whenCalm) · [입력완료]는 아주 짧게만 늦고(data-quick — 12-07 "클릭 안 되는 억까 빼자":
+//   첫 터치 무시 · 누르는 순간 멈춤 없음, 이 화면에 들어올 때 '터치 안 됨' 멈춤도 없음)
 //   판정도 늦어요(captcha). 키보드 '완료'(Enter)도 [입력완료]를 누른 것과 같아요(같은 렉 — 12-05 검수 A4-7). 잃은 시간은 chaos 가 적어요.
 
 const LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ'; // 헷갈리는 I·O·Q 는 빼요
@@ -53,7 +54,8 @@ export default {
       'aria-label': '보안문자 입력',
     });
     const msg = h('p', { class: 'cp-msg', 'aria-live': 'assertive' });
-    const ok = h('button', { type: 'button', class: 'btn slim cp-ok', 'data-test': 'captcha-ok' }, '입력완료');
+    // data-quick: 짧게만 늦고 첫 터치 무시 · 누르는 순간 멈춤 · 연타 늘이기가 없어요(12-07 사용자: "보안문자 클릭 안 되는 억까는 빼자")
+    const ok = h('button', { type: 'button', class: 'btn slim cp-ok', 'data-test': 'captcha-ok', 'data-quick': '1' }, '입력완료');
 
     el.append(
       h(

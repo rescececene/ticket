@@ -693,8 +693,8 @@ async function runTransition(from, to) {
         state.busyPending = false;
       },
     );
-  } else if (fx < MAX_FX && gate('freezeAfter', t.freezeAfter)) {
-    // 새 화면은 떴는데 1~3초 동안 아무 터치도 안 먹어요(덮개가 먼저 깔려요 — 사례 26)
+  } else if (to !== 'captcha' && fx < MAX_FX && gate('freezeAfter', t.freezeAfter)) {
+    // 새 화면은 떴는데 1~3초 동안 아무 터치도 안 먹어요(덮개가 먼저 깔려요 — 사례 26). 보안문자 화면은 빼요(12-07 사용자: "보안문자 클릭 안 되는 억까는 빼자")
     freeze(squeeze(tier('freezeMs', t.freezeMs)));
   }
 }
