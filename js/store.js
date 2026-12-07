@@ -21,11 +21,12 @@ const memory = new Map();
 const MAX_RUNS = 30;
 // 새 버전(11-27 좋은 좌석·연타 막기 패치)부터 내 기록을 새로 시작해요 — 예전 버전 기록은 안 읽어요(지우지는 않음)
 // 12-04 사용자: "기존 기록 다숨기기해줘" — 실전 모드(광클·보장 없음·성공률 식)부터 내 기록을 새로 시작해요(예전 runs-2·best-2 는 지우지 않고 안 읽어요)
-const RUNS_KEY = 'runs-3';
-const BEST_KEY = 'best-3';
+// 12-08 0시 반 사용자: "지금 사이트에서 보이는 기록 초기화해 줘, DB 삭제는 하지 말고" — 순위 서버 BOARD_SINCE 와 함께 내 기록도 새로 시작(runs-3 · best-3 · tally-3 은 지우지 않고 안 읽어요)
+const RUNS_KEY = 'runs-4';
+const BEST_KEY = 'best-4';
 // 12-05 검수: '지금까지 ○번 중 ○번 성공'이 30판에서 멈췄어요(목록은 최근 30판만 둬서) → 난이도별로 따로 세요 { hell: { runs, wins } }.
 // 이 칸이 없던 기기는 처음 저장할 때 목록에서 세고 시작해요.
-const TALLY_KEY = 'tally-3';
+const TALLY_KEY = 'tally-4';
 
 /** { runs, wins } 모양이 맞으면 정수로, 아니면 null. */
 function tallyOk(v) {
@@ -242,7 +243,7 @@ export const store = {
   },
 
   /** 지금까지 몇 판 했고 몇 판 성공했나(이 기기). diff 를 주면 그 난이도만. → { runs, wins }
-   *  따로 세는 칸(tally-3)이 있으면 그 값(30판 넘어도 계속 늘어요), 없으면 예전처럼 최근 30판 목록에서 세요. */
+   *  따로 세는 칸(tally-4)이 있으면 그 값(30판 넘어도 계속 늘어요), 없으면 예전처럼 최근 30판 목록에서 세요. */
   tally(diff = null) {
     const fromList = countRuns(store.runs(), diff);
     const counts = store.get(TALLY_KEY, null);
