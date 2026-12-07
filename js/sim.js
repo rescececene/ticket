@@ -122,7 +122,15 @@ export const PARAMS = Object.freeze({
   //   붙는 판이면 빈자리를 누를 때 좋은 자리일수록 덜 잡혀요(grabByWant 25~40%). 떨어지는 판이면 그 등급은 늘 이선좌 → 1분 안에 매진(world — 맨 위 '내 판의 판매 시간표').
   //   아래 buyRate · vipShare · shopScale 은 내가 줄을 서기 전의 '자연 판매'에만 써요(줄을 서면 world 가 시간표를 새로 짜요).
   //   자연 판매: 사 가는 사람 20%, 그중 VIP 를 노리는 사람 60%(VIP 가 먼저 다 팔려요), 고르는 시간 12초 + 감마(2, 40). 풀린 표(취소표)는 없어요.
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], startMs: 10000, minPreMs: 4000, abs: { endSec: { vip: [32, 42], general: [43, 52] }, pow: { vip: 1.2, general: 1.3 } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [20, 25] }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 41], [0.1, 41], [0.2, 38], [0.5, 33], [1, 28], [2, 25], [3, 23], [5, 21]], general: [[0, 45], [0.1, 45], [0.2, 38], [0.5, 33], [1, 28], [2, 25], [3, 23], [5, 21]] }, grabByWant: [[0.3, 70], [0.45, 65], [0.6, 60], [0.75, 55], [1, 50]] }),
+  // 12-07 밤(자정 무렵) 사용자: "보장판을 줄여야겠네 30%로" · "이선좌 더 늘려" · (취소표를 덜 세게 — 이선좌가 나게, 떠 있는 시간 짧게) ·
+  //   "근데 보장 30% 말고 나머지에서는 취소표 구할 수 있게 해 줘, 약 20% 확률로" →
+  //   · 숨은 뽑기 다시(allWin false): 보장 판 = 일반석 10판 중 3판 · VIP 10판 중 1판(winGate — 반응과 상관없이 고르게, VIP 가 되는 판은 일반석도).
+  //     떨어지는 판의 등급은 무엇을 눌러도 이선좌 · 좌석 화면을 본 뒤 VIP 27초 · 일반석 40초 안에 다 팔려요(tailU).
+  //   · 판매 시계는 저녁 값으로(abs.endSec VIP 50~60초 · 일반석 66~80초 — 보장 판이면 웬만하면 잡게. 그 전 한 시간은 32~42 · 43~52초였어요).
+  //   · 이선좌: 보장 판에서 한 번 누를 때 잡힐 확률 50~70% → 35~55%(grabByWant — 이선좌 45~65%, 좋은 자리일수록 이선좌).
+  //   · 취소표(cancel): 다른 구역으로 처음 옮기면 1~2자리가 10~14초(예전 20~25초) 풀려요(10판 중 10판 그대로). 보장 판에선 다른 자리처럼 경쟁(이선좌 가능),
+  //     떨어지는 판에선 10판 중 2판(luck 0.2)만 '취소표 운'이 붙어 옮긴 구역에서 풀린 동안 누른 자리가 잡혀요(운이 없으면 취소표도 이선좌).
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], startMs: 10000, minPreMs: 4000, abs: { endSec: { vip: [50, 60], general: [66, 80] }, pow: { vip: 1.2, general: 1.3 } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [10, 14], luck: 0.2 }, allWin: false, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [5, 10]], general: [[0, 30], [5, 30]] }, grabByWant: [[0.3, 55], [0.45, 50], [0.6, 45], [0.75, 40], [1, 35]] }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -235,6 +243,9 @@ let sellOrder = {}; // 날짜 → { vip: [좌석 번호…], gen: […] } 팔리
 let cancelFree = new Set(); // 내가 잡을 수 있는 취소표 '날짜:좌석번호'(떨어지는 판이어도 이 자리는 이선좌 없이 잡혀요)
 let cancelSeen = []; // 이번 판에 연 구역 '날짜:구역'(처음 연 구역이 아니면 '다른 곳으로 옮긴 것')
 let cancelDone = false; // 이번 판에 취소표가 이미 풀렸나(한 판에 한 번)
+let cancelZone = null; // 취소표가 풀린 구역 { dateId, zoneId, first, count, until, lucky } — lucky: 떨어지는 판인데 '취소표 운'(cancel.luck)이 붙은 판
+let luckyKeep = null; // 취소표 운으로 잡힌 자리 { key: '날짜:좌석번호', until } — [좌석선택완료]까지 남이 못 가져가요
+const LUCKY_KEEP_MS = 20000;
 let worlds = []; // 내 판 시간표를 새로 짠 기록 [{ t0, e, react }] — 새로고침하면 똑같이 다시 짜요(gateState · restoreGate)
 let acts = []; // 내가 판을 바꾼 일(누른 자리가 팔림 · 잡은 자리를 놓음 · 좌석 화면을 처음 봄) — logAct · replayAct(새로고침 때 같은 차례로 다시 해요)
 let viewedWorld = -1; // 좌석 화면을 처음 본 시간표 번호(worlds 길이) — seatView 는 시간표마다 한 번만
@@ -589,9 +600,32 @@ function updateGate() {
 
 /** 이번 판에 내가 눌러도 못 잡는 자리인가(winGate 자격 없는 등급 — 떨어지는 판). 지도엔 그대로 보이고, 누르면 늘 남이 먼저예요.
  *  대기열에 서기 전(joinQueue 전)엔 false. */
-function doomed(i, dateId = null) {
-  if (dateId != null && cancelFree.has(`${dateId}:${i}`)) return false; // 나에게 풀린 취소표
+function doomed(i, dateId = null, t = null) {
+  if (!doomedRaw(i)) return false;
+  return !(dateId != null && t != null && luckyAt(dateId, i, t)); // 취소표 운이 붙은 판은 옮긴 구역에서 풀린 동안 잡혀요
+}
+
+/** 그 자리의 등급이 이번 판에 떨어지는 등급인가(취소표 운은 안 봐요). */
+function doomedRaw(i) {
   return !!P.winGate && gateU != null && !elig[gradeKey(i)];
+}
+
+/** 떨어지는 판인데도 t 때 그 자리를 잡을 수 있나 — '취소표 운'(cancel.luck — 12-07 밤 사용자: "보장 30% 말고 나머지에서는 취소표 구할 수 있게, 약 20% 확률로").
+ *  다른 구역으로 처음 옮겼을 때 운이 붙은 판이면, 옮긴 그 구역에서 취소표가 풀려 있는 동안(until) 누르는 자리는 잡혀요.
+ *  한 번 잡힌 자리는 [좌석선택완료]까지(LUCKY_KEEP_MS) 지켜 줘요. */
+function luckyAt(dateId, i, t) {
+  if (luckyKeep && luckyKeep.key === `${dateId}:${i}` && t <= luckyKeep.until) return true;
+  const z = cancelZone;
+  return !!z && z.lucky && z.dateId === dateId && i >= z.first && i < z.first + z.count && t <= z.until;
+}
+
+/** 취소표 운으로 잡힌 자리를 [좌석선택완료]까지 지켜요(그 사이 남에게 팔리는 시각을 뒤로 미뤄요). */
+function keepLucky(dateId, b, i, t) {
+  const until = t + LUCKY_KEEP_MS;
+  luckyKeep = { key: `${dateId}:${i}`, until };
+  if (b.first[i] > t && b.first[i] < until) b.first[i] = until; // 아직 안 팔린 자리
+  else if (b.first[i] <= t && b.rel[i] <= t && b.back[i] > t && b.back[i] < until) relAt(b, i, b.rel[i], until); // 풀려 있는 취소표
+  fullDirty[dateId] = true;
 }
 
 /** 내 판의 판매 시간표를 새로 짜요(맨 위 '내 판의 판매 시간표'). t0: 지금(ms) · e: 내 차례가 오는 시각(ms).
@@ -817,13 +851,18 @@ function judge(dateId, i, tapAt, lag, stage = 'tap') {
   if (nxt <= decideAt) {
     return { ok: false, reason: 'taken', soldAt: nxt };
   }
-  if (cancelFree.has(`${dateId}:${i}`)) return { ok: true, reason: 'ok', soldAt: nxt }; // 취소표: 풀려 있는 동안 누르면 잡혀요
-  if (doomed(i, dateId)) {
-    // 떨어지는 판의 등급: 누르면 늘 남이 먼저 잡아요(성공률 상한 — 몇 번을 눌러도 같아요). 그 자리는 그때부터 팔린 자리예요.
+  if (doomedRaw(i)) {
+    if (luckyAt(dateId, i, tapAt)) {
+      // 떨어지는 판인데 취소표 운이 붙은 판: 옮긴 구역에서 풀려 있는 동안 누른 자리는 잡혀요. [좌석선택완료]까지 지켜요.
+      keepLucky(dateId, b, i, tapAt);
+      return { ok: true, reason: 'ok', soldAt: nextSale(b, i, tapAt) };
+    }
+    // 떨어지는 판의 등급: 누르면 늘 남이 먼저 잡아요(성공률 상한 — 몇 번을 눌러도 같아요, 운이 없으면 취소표도 마찬가지). 그 자리는 그때부터 팔린 자리예요.
     const at = tapAt + grabRng.next() * Math.max(lag, 1);
     takeSeat(b, i, at);
     return { ok: false, reason: 'taken', soldAt: at };
   }
+  // 보장 판: 취소표도 다른 자리처럼 경쟁해요(12-07 밤 "취소표를 덜 세게 — 이선좌가 나게")
   const pWin = winChance(i);
   if (pWin != null && stage === 'grab') return { ok: true, reason: 'ok', soldAt: nxt };
   const pLose = pWin != null ? 1 - pWin : grabOdds(dateId, i, tapAt, lag);
@@ -880,6 +919,8 @@ export const sim = {
     cancelFree = new Set();
     cancelSeen = [];
     cancelDone = false;
+    cancelZone = null;
+    luckyKeep = null;
     held = [];
     myReact = 1000;
     gateU = null;
@@ -893,7 +934,8 @@ export const sim = {
 
   /** 좌석 화면에 구역을 열었어요(seat.js 가 그리기 전에 불러요). 12-07 사용자: "다른 곳 이동하다가 취소표 풀리는 케이스도 30% 정도".
    *  처음 연 구역이 아닌 새 구역으로 옮긴 거면 — 판마다 한 번 뽑아 cancel.chance 판에서(30% → 같은 날 "10판 중 10판" → 1, allWin 부터는 어느 판이든) —
-   *  그 구역의 팔린 자리 1~2개가 지금 풀려요(지도에 바로 연두, windowSec 20~25초 뒤 다시 팔려요). 풀린 동안 누르면 이선좌 없이 잡혀요.
+   *  그 구역의 팔린 자리 1~2개가 지금 풀려요(지도에 바로 연두, windowSec 10~14초 뒤 다시 팔려요 — 12-07 밤 20~25초에서 줄임).
+   *  보장 판에선 다른 자리처럼 경쟁해요(이선좌 가능). 떨어지는 판에선 cancel.luck(10판 중 2판)이 붙은 판만 이 구역에서 풀린 동안 누른 자리가 잡혀요.
    *  한 판에 한 번. 휠체어석 구역은 빼요. → 풀렸으면 { seats: [좌석 id], until: 다시 팔리는 시각 }, 아니면 null */
   enterZone(dateId, zoneId, t) {
     need();
@@ -908,11 +950,14 @@ export const sim = {
     cancelDone = true; // 옮긴 첫 번에 뽑아요(한 판에 한 번)
     const rr = createRng(`${seed}:cancel:${key}`);
     if (!(createRng(`${seed}:cancel-roll`).next() < C.chance)) return null;
+    const until = t + rr.range(C.windowSec[0], C.windowSec[1]) * 1000;
+    // 떨어지는 판의 '취소표 운': 판마다 한 번 뽑아요(luck 0.2 — 10판 중 2판). 붙으면 이 구역에서 until 까지 누르는 자리는 잡혀요(judge · luckyAt).
+    const lucky = createRng(`${seed}:cancel-luck`).next() < (Number(C.luck) || 0);
+    cancelZone = { dateId, zoneId, first: z.first, count: z.count, until, lucky };
     const pool = [];
     for (let i = z.first; i < z.first + z.count; i++) if (soldNow(b, i, t) && heldIndex(dateId, SEATS[i].id) < 0) pool.push(i);
     if (!pool.length) return null;
     const n = Math.min(pool.length, Math.round(rr.range(C.seats[0], C.seats[1])));
-    const until = t + rr.range(C.windowSec[0], C.windowSec[1]) * 1000;
     const seats = [];
     for (let k = 0; k < n; k++) {
       const j = Math.floor(rr.next() * pool.length);
@@ -923,6 +968,11 @@ export const sim = {
     }
     fullDirty[dateId] = true;
     return { seats, until };
+  },
+
+  /** (시험 · 확인용) 이번 판에 취소표가 풀린 구역과 '취소표 운' → { dateId, zoneId, until, lucky } | null */
+  get cancelInfo() {
+    return cancelZone ? { dateId: cancelZone.dateId, zoneId: cancelZone.zoneId, until: cancelZone.until, lucky: cancelZone.lucky } : null;
   },
 
   /** 좌석 선택 제한(8분)이 끝나는 시각(ms). 잡은 자리의 holdUntil 이 이 시각이 돼요. null 이면 지워요. */
@@ -1230,8 +1280,8 @@ export const sim = {
     if (i < 0 || !b) return 1;
     if (heldIndex(dateId, seatId) >= 0) return 0;
     const lag = Math.max(0, Number(lagMs) || 0);
-    if (soldNow(b, i, tapAt) || nextSale(b, i, tapAt) <= tapAt + lag || doomed(i, dateId)) return 1;
-    if (cancelFree.has(`${dateId}:${i}`)) return 0;
+    if (soldNow(b, i, tapAt) || nextSale(b, i, tapAt) <= tapAt + lag || doomed(i, dateId, tapAt)) return 1;
+    if (doomedRaw(i)) return 0; // 취소표 운이 붙은 떨어지는 판: 옮긴 구역에서 풀린 동안은 잡혀요
     const pWin = winChance(i); // judge 와 같은 계산(식이 있으면 식)
     return pWin != null ? 1 - pWin : grabOdds(dateId, i, tapAt, lag);
   },
@@ -1271,7 +1321,7 @@ export const sim = {
       const z = zoneById(zid);
       if (!z) continue;
       for (let i = z.first; i < z.first + z.count; i++) {
-        if (doomed(i, dateId) || soldNow(b, i, decideAt)) continue; // 떨어지는 판의 등급은 자동배정도 못 잡아요
+        if (doomed(i, dateId, decideAt) || soldNow(b, i, decideAt)) continue; // 떨어지는 판의 등급은 자동배정도 못 잡아요
         const key = SEATS[i].want + grabRng.range(0, 0.04);
         if (key > bestKey) {
           bestKey = key;
