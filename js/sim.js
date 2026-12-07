@@ -244,7 +244,7 @@ let cancelFree = new Set(); // 내가 잡을 수 있는 취소표 '날짜:좌석
 let cancelSeen = []; // 이번 판에 연 구역 '날짜:구역'(처음 연 구역이 아니면 '다른 곳으로 옮긴 것')
 let cancelDone = false; // 이번 판에 취소표가 이미 풀렸나(한 판에 한 번)
 let cancelZone = null; // 취소표가 풀린 구역 { dateId, zoneId, first, count, until, lucky } — lucky: 떨어지는 판인데 '취소표 운'(cancel.luck)이 붙은 판
-let luckyKeep = null; // 취소표 운으로 잡힌 자리 { key: '날짜:좌석번호', until } — [좌석선택완료]까지 남이 못 가져가요
+let luckyKeep = new Map(); // 취소표 운으로 잡힌 자리들 '날짜:좌석번호' → 지켜 주는 끝 시각 — [좌석선택완료]까지 남이 못 가져가요(여러 자리를 차례로 눌러도 다 지켜요)
 const LUCKY_KEEP_MS = 20000;
 let worlds = []; // 내 판 시간표를 새로 짠 기록 [{ t0, e, react }] — 새로고침하면 똑같이 다시 짜요(gateState · restoreGate)
 let acts = []; // 내가 판을 바꾼 일(누른 자리가 팔림 · 잡은 자리를 놓음 · 좌석 화면을 처음 봄) — logAct · replayAct(새로고침 때 같은 차례로 다시 해요)
@@ -614,7 +614,7 @@ function doomedRaw(i) {
  *  다른 구역으로 처음 옮겼을 때 운이 붙은 판이면, 옮긴 그 구역에서 취소표가 풀려 있는 동안(until) 누르는 자리는 잡혀요.
  *  한 번 잡힌 자리는 [좌석선택완료]까지(LUCKY_KEEP_MS) 지켜 줘요. */
 function luckyAt(dateId, i, t) {
-  if (luckyKeep && luckyKeep.key === `${dateId}:${i}` && t <= luckyKeep.until) return true;
+  if (luckyKeep.get(`${dateId}:${i}`) >= t) return true;
   const z = cancelZone;
   return !!z && z.lucky && z.dateId === dateId && i >= z.first && i < z.first + z.count && t <= z.until;
 }
@@ -622,7 +622,7 @@ function luckyAt(dateId, i, t) {
 /** 취소표 운으로 잡힌 자리를 [좌석선택완료]까지 지켜요(그 사이 남에게 팔리는 시각을 뒤로 미뤄요). */
 function keepLucky(dateId, b, i, t) {
   const until = t + LUCKY_KEEP_MS;
-  luckyKeep = { key: `${dateId}:${i}`, until };
+  luckyKeep.set(`${dateId}:${i}`, until);
   if (b.first[i] > t && b.first[i] < until) b.first[i] = until; // 아직 안 팔린 자리
   else if (b.first[i] <= t && b.rel[i] <= t && b.back[i] > t && b.back[i] < until) relAt(b, i, b.rel[i], until); // 풀려 있는 취소표
   fullDirty[dateId] = true;
@@ -881,6 +881,10 @@ function need() {
 /** t − before 부터 t + keepMs 까지 내내 비어 있는 자리인가(내가 잡은 자리는 빼요). */
 function steadyFree(dateId, b, i, t, before, keepMs) {
   if (heldIndex(dateId, SEATS[i].id) >= 0) return false;
+  // 풀려 있는 취소표 · 취소표 운으로 지켜지는 자리는 떠 있는 동안 '남은 자리'예요. 취소표는 10~14초만 떠서, keepMs(10초) 기준만 보면
+  // 연두 칸이 보이는데도 0으로 세어 '매진되었습니다.'가 먼저 떴어요(12-08 검토).
+  const ck = `${dateId}:${i}`;
+  if (!soldNow(b, i, t) && ((cancelFree.has(ck) && b.back[i] > t) || luckyKeep.get(ck) >= t)) return true;
   const a = t - before;
   if (soldNow(b, i, a) || soldNow(b, i, t)) return false;
   // 그 사이에 팔렸다가 다시 풀린 자리도 빼요(사이에 한 번이라도 팔린 때가 있으면 안 돼요)
@@ -920,7 +924,7 @@ export const sim = {
     cancelSeen = [];
     cancelDone = false;
     cancelZone = null;
-    luckyKeep = null;
+    luckyKeep = new Map();
     held = [];
     myReact = 1000;
     gateU = null;
