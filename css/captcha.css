@@ -142,7 +142,7 @@
   overflow: hidden;
 }
 
-/* 두 줄까지(그보다 길면 둘째 줄 끝에 …) — 공연 이름 끝 '[겨울 : 눈송이] 인 서울'은 한 덩이(.nobr — app.js 가 묶어요)라 둘째 줄에 통째로 와요 */
+/* 두 줄까지(그보다 길면 둘째 줄 끝에 …) — 공연 이름 끝 '[겨울] 인 서울'은 한 덩이(.nobr — app.js 가 묶어요)라 둘째 줄에 통째로 와요 */
 .screen-date .dt-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;

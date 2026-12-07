@@ -69,9 +69,18 @@
   font-variant-numeric: tabular-nums;
 }
 
-.bd-rate b {
+/* 12-07 사용자: "전체 예매 성공률 % 빨간 글자로 강조해 줘" */
+.bd-rate-main {
   color: var(--bd-ink);
-  font-weight: 800;
+  font-weight: 700;
+}
+
+.bd-rate b {
+  color: var(--red, #e8344e);
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  vertical-align: -1px;
 }
 
 /* 성공률 줄도 조각마다 줄이 안 바뀌고, 점은 다음 조각 맨 앞이에요 */

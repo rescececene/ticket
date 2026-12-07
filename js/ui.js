@@ -192,7 +192,7 @@ export function tabs(labels, selected = 0, { tests = [] } = {}) {
 }
 
 /** root 안 글에서 phrase 를 찾아 줄이 안 바뀌는 한 덩이(<span class="nobr">)로 묶어요. 이미 묶인 곳은 건너뛰어요. 묶은 수를 돌려줘요.
- *  예) 공연 이름 끝 '[겨울 : 눈송이] 인 서울'(show.js titleKeep — 화면이 그려질 때 app.js 가 불러요).
+ *  예) 공연 이름 끝 '[겨울] 인 서울'(show.js titleKeep — 화면이 그려질 때 app.js 가 불러요).
  *  글자(textContent)는 그대로라 글을 읽는 시험·화면 읽기 프로그램에는 차이가 없어요. */
 export function keepTogether(root, phrase) {
   if (!root || !phrase) return 0;

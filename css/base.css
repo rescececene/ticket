@@ -389,7 +389,7 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* 줄이 안 바뀌는 한 덩이 — 공연 이름 끝 '[겨울 : 눈송이] 인 서울'(ui.keepTogether · app.js 가 화면마다 묶어요) */
+/* 줄이 안 바뀌는 한 덩이 — 공연 이름 끝 '[겨울] 인 서울'(ui.keepTogether · app.js 가 화면마다 묶어요) */
 .nobr {
   white-space: nowrap;
 }

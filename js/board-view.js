@@ -272,8 +272,9 @@ export function mountBoard(el, data, opts = {}) {
     const note = d.saved === false && NOT_RECORDED.has(d.why) ? '이번 기록은 순위에 남지 않았어요.' : '';
     const ok = okOf(d);
     // 12-05 검수: 도전 수(번)는 바로 아래 성공률 줄이 보여 줘요 — 맨 위 줄에는 사람 수(명)만 둬서 '명'과 '번'이 섞이지 않게
-    const people = `성공한 사람 ${n0(okN)}명`;
-    if (ok === false) return { parts: ['이번엔 실패', people], note };
+    // 12-07 사용자: "'이번엔 실패 · 성공한 사람 15명'이 무슨 말인지 잘 이해가 안 돼" → 이번 판 결과와 지금까지 성공한 사람 수가 따로 읽히게
+    const people = `지금까지 성공한 사람 ${n0(okN)}명`;
+    if (ok === false) return { parts: ['이번 판은 실패', people], note };
     const mine = a.rank != null && d.workMs != null ? { rank: a.rank, ms: d.workMs, total: d.totalMs } : a.me;
     if (mine) {
       const parts = [`전체 ${n0(Math.max(okN, mine.rank))}명 중 ${n0(mine.rank)}등`, `실제 ${dur(mine.ms)}`];
