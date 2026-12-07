@@ -1162,6 +1162,20 @@ button {
 )을 그대로 보여 줘요 */
 }
 
+/* 매진 창 아래 작은 한 줄(멤버 말투 — 12-07, js/show.js soldoutLines) */
+.modal > .modal-body:first-child:has(+ .modal-line) {
+  padding-bottom: 6px;
+}
+
+.modal-line {
+  padding: 0 18px 20px;
+  color: #7e38e4;
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+  word-break: keep-all;
+}
+
 /* 제목 없이 글만 있는 알림(“이미 선택된 좌석입니다.”) */
 .modal > .modal-body:first-child {
   padding-top: 24px;

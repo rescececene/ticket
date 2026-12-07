@@ -114,6 +114,7 @@ export const PARAMS = Object.freeze({
   //   VIP 표 +13(15·12·8·2·1·0.5·0.1 → 28·25·21·15·14·12·10 — VIP 는 보장 판의 70~80%만 잡혀서 +13 이라야 성공률이 약 +10.
   //   3초 · 5초는 일반석 표를 넘지 않게 12 · 10 — 'VIP 되는 판은 일반석도 돼요' 한 번 뽑기 규칙). 5초 넘게 늦어도 VIP 약 5% · 일반석 약 12%.
   //   → 같은 날 "확률을 10프로 더 올리자": 일반석 표 +10 한 번 더(45·38·33·28·25·23·21), VIP 표 +13(41·38·33·28·25·23·21 — 0.5초부터는 일반석 표와 같게 맞춤).
+  //   grabByWant 12-07 "이선좌 확률 30~50프로로 줄이자": 한 번 누를 때 잡힐 확률 25~40% → 50~70%(이선좌 60~75% → 30~50%, 좋은 자리일수록 이선좌)
   //   → 800(12-07 "대기시간 더 줄여 주라": 0.1초 약 17초 · 0.2초 약 22초 · 0.5초 약 39초 · 1초 약 51초 — 실제 누른 속도로 40초 안 40% → 84%). 난이도는 그대로(사람 흉내 4천 판 성공 383판 같음)
   //   → 889(12-07 "10% 더 줄여 줘": 0.1초 약 15초 · 0.2초 약 20초 · 0.5초 약 35초 · 1초 약 46초 — 실제 누른 속도로 40초 안 92%). 난이도 그대로(성공 383판 같음)
   //   (12-04 밤 사용자 표 "이렇게가자". 5초 넘게 늦어도 — 새로고침으로 맨 뒤로 가도 — 0.1%·1% 는 남아요. 그 전: VIP 10·7·3·0 · 일반 15·11·9·3·1 — 디시에 올린 첫 짤 숫자)
@@ -121,7 +122,7 @@ export const PARAMS = Object.freeze({
   //   붙는 판이면 빈자리를 누를 때 좋은 자리일수록 덜 잡혀요(grabByWant 25~40%). 떨어지는 판이면 그 등급은 늘 이선좌 → 1분 안에 매진(world — 맨 위 '내 판의 판매 시간표').
   //   아래 buyRate · vipShare · shopScale 은 내가 줄을 서기 전의 '자연 판매'에만 써요(줄을 서면 world 가 시간표를 새로 짜요).
   //   자연 판매: 사 가는 사람 20%, 그중 VIP 를 노리는 사람 60%(VIP 가 먼저 다 팔려요), 고르는 시간 12초 + 감마(2, 40). 풀린 표(취소표)는 없어요.
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], startMs: 8000, minPreMs: 4000 }, cancel: { chance: 1, seats: [1, 2], windowSec: [20, 25] }, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 41], [0.1, 41], [0.2, 38], [0.5, 33], [1, 28], [2, 25], [3, 23], [5, 21]], general: [[0, 45], [0.1, 45], [0.2, 38], [0.5, 33], [1, 28], [2, 25], [3, 23], [5, 21]] }, grabByWant: [[0.3, 40], [0.45, 35], [0.6, 30], [0.75, 27], [1, 25]] }),
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], startMs: 8000, minPreMs: 4000, abs: { endSec: { vip: [50, 60], general: [66, 80] }, pow: { vip: 1.2, general: 1.3 } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [20, 25] }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 41], [0.1, 41], [0.2, 38], [0.5, 33], [1, 28], [2, 25], [3, 23], [5, 21]], general: [[0, 45], [0.1, 45], [0.2, 38], [0.5, 33], [1, 28], [2, 25], [3, 23], [5, 21]] }, grabByWant: [[0.3, 70], [0.45, 65], [0.6, 60], [0.75, 55], [1, 50]] }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -575,7 +576,9 @@ function gradeKey(i) {
 /** 지금 내 반응으로 이번 판 자격을 다시 정해요(난수 gateU 는 그대로 — 반응이 늘면 자격은 줄기만 해요). */
 function updateGate() {
   const G = P.winGate;
-  if (!G || !gateU) {
+  // 12-07 사용자: "나는 지금까지 모두 잡을 수 있는 판이지만, 대기열 입장 순서에 따른 매진 순서가 존재하기에 그걸 아슬아슬하게 하고 싶었던 거야"
+  //   → allWin: 숨은 뽑기('떨어지는 판') 없이 누구나 잡을 수 있어요. winGate 표는 '내가 들어갈 때 남은 자리 몫'으로만 써요(retime 의 rho).
+  if (!G || !gateU || P.allWin) {
     elig = { vip: true, general: true };
     return;
   }
@@ -601,6 +604,12 @@ function retime(t0, e) {
   const k = worlds.length;
   const enter = Math.max(Number.isFinite(e) ? e : t0 + 36e5, t0); // 내 차례가 끝내 안 오면 한 시간 뒤로 쳐요
   worlds.push({ t0, e: enter, react: myReact });
+  if (Wd.abs) {
+    // 12-07 사용자: "모든 시간이 고려돼야 하는 거지 — 보안 키 입력 시간, 좌석 이동 시간 등" → 판매는 오픈 기준 고정 시계(absSchedule).
+    // 내가 언제 들어가든 시간표는 그대로예요(처음 한 번만 짜요) — 대기열 순서 · 보안문자 · 구역 이동 · 좌석 고르기 시간이 모두 매진과의 경주예요.
+    if (k === 0) absSchedule(t0);
+    return;
+  }
   for (const d of DATE_IDS) {
     const b = book[d];
     let genLast = -Infinity; // 그 날짜 일반석(휠체어석 포함)이 다 팔리는 시각 — VIP 는 이보다 먼저 다 팔려요
@@ -628,7 +637,9 @@ function retime(t0, e) {
       }
       // 들어간 뒤엔 붙는 판 · 떨어지는 판 모두 천천히(tailL) — 좌석 화면에 닿을 때 남은 자리가 판을 가리지 않고 확률 근처예요.
       // 떨어지는 판은 좌석 화면을 처음 볼 때(seatView → viewAt)부터 빨리(tailU) 빠져요.
-      const span = Wd.tailL[key] * 1000;
+      // tailL: 숫자(초) 또는 [[반응초, 초], …] — 12-07 "대기열 입장 순서에 따른 매진 순서를 아슬아슬하게": 늦게 들어갈수록 매진까지 남은 시간도 짧아요
+      const tl = Wd.tailL[key];
+      const span = (Array.isArray(tl) ? lerpTable(tl, myReact / 1000) : tl) * 1000;
       const q = 1 / Wd.qL;
       for (let j = 0; j < keep; j++) {
         const i = un[m + j];
@@ -640,6 +651,38 @@ function retime(t0, e) {
       } else {
         // 다시 줄 서기를 여러 번 해서 꼬리가 새로 시작돼도 VIP 마지막 자리가 일반석 마지막 자리보다 늦게 팔리지 않게(12-04 밤 검토)
         for (const i of un) if (b.first[i] >= genLast) b.first[i] = Math.max(t0 + 1, genLast - 1);
+      }
+    }
+    fullDirty[d] = true;
+    saleTimes[d] = Float64Array.from(b.first.filter(Number.isFinite)).sort();
+  }
+}
+
+/** 오픈 기준 고정 판매 시간표(PARAMS.world.abs — 12-07). 오픈 startMs(8초) 뒤부터 팔리기 시작해서
+ *  VIP 는 endSec.vip(50~60초), 일반석은 endSec.general(66~80초) 안에 다 팔려요(판마다 · 날짜 인기마다 조금씩 달라요 — 인기 날짜가 먼저).
+ *  팔리는 몫은 (지난 시간 / 전체)^pow — 처음엔 천천히(사람들도 날짜 · 보안문자 · 좌석을 거쳐야 해요), 갈수록 빨리. 좋은 자리부터(sellOrder).
+ *  VIP 는 늘 일반석보다 먼저 다 팔려요. 내 입장 시각과 상관없어요. */
+function absSchedule(t0) {
+  const W = P.world;
+  const A = W.abs;
+  const S = openAt + (W.startMs ?? 8000); // 오픈 기준 — 내가 늦게 서도 판매는 오픈 8초 뒤부터 이미 흘러가고 있어요
+  for (const d of DATE_IDS) {
+    const b = book[d];
+    const rd = createRng(`${seed}:abs:${d}`);
+    const pop = DATE_LEFT[d] ?? 1; // 인기 날짜일수록 작아요 → 더 빨리 매진
+    const endGen = openAt + 1000 * rd.range(A.endSec.general[0], A.endSec.general[1]);
+    const endVip = openAt + 1000 * rd.range(A.endSec.vip[0], A.endSec.vip[1]);
+    const T = { general: S + (endGen - S) * pop, vip: Math.min(S + (endVip - S) * pop, S + (endGen - S) * pop - 4000) };
+    for (const g of ['gen', 'vip']) {
+      const key = g === 'vip' ? 'vip' : 'general';
+      const seq = sellOrder[d][g];
+      const n = seq.length; // 모든 자리를 오픈 기준 시계로(내가 서기 전에 팔린 자리도 같은 시계 — 늦게 서면 그만큼 이미 팔려 있어요)
+      const inv = 1 / (A.pow[key] || 1);
+      const rr = createRng(`${seed}:abs:${d}:${g}`);
+      for (let j = 0; j < n; j++) {
+        const i = seq[j];
+        b.first[i] = S + (T[key] - S) * ((j + rr.next()) / n) ** inv;
+        b.rel[i] = b.back[i] = Infinity;
       }
     }
     fullDirty[d] = true;
@@ -846,7 +889,7 @@ export const sim = {
   },
 
   /** 좌석 화면에 구역을 열었어요(seat.js 가 그리기 전에 불러요). 12-07 사용자: "다른 곳 이동하다가 취소표 풀리는 케이스도 30% 정도".
-   *  이번 판이 그 등급 '떨어지는 판'이고, 처음 연 구역이 아닌 새 구역으로 옮긴 거면 — 판마다 한 번 뽑아 cancel.chance 판에서(30% → 같은 날 "10판 중 10판" → 1) —
+   *  처음 연 구역이 아닌 새 구역으로 옮긴 거면 — 판마다 한 번 뽑아 cancel.chance 판에서(30% → 같은 날 "10판 중 10판" → 1, allWin 부터는 어느 판이든) —
    *  그 구역의 팔린 자리 1~2개가 지금 풀려요(지도에 바로 연두, windowSec 20~25초 뒤 다시 팔려요). 풀린 동안 누르면 이선좌 없이 잡혀요.
    *  한 판에 한 번. 휠체어석 구역은 빼요. → 풀렸으면 { seats: [좌석 id], until: 다시 팔리는 시각 }, 아니면 null */
   enterZone(dateId, zoneId, t) {
@@ -858,7 +901,7 @@ export const sim = {
     if (!C || cancelDone || !fresh || cancelSeen.length < 2 || !P.winGate || gateU == null) return null;
     const z = zoneById(zoneId);
     const b = book[dateId];
-    if (!z || !b || z.grade === 'wheel' || !(doomed(z.first) && !elig[gradeKey(z.first)])) return null;
+    if (!z || !b || z.grade === 'wheel') return null; // allWin(12-07)부터는 어느 판이든 다른 구역으로 처음 옮기면 풀려요
     cancelDone = true; // 옮긴 첫 번에 뽑아요(한 판에 한 번)
     const rr = createRng(`${seed}:cancel:${key}`);
     if (!(createRng(`${seed}:cancel-roll`).next() < C.chance)) return null;

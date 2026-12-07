@@ -688,7 +688,8 @@ function prepareDirect(name) {
     setupRun({ openAt: now + FIXED.openDelayMs });
     return;
   }
-  setupRun({ openAt: now - (name === 'queue' ? 1500 : 30000) });
+  // 12-07 판매가 오픈 기준 고정 시계(sim abs: 8초 시작 · 1분 안팎 매진)라서 바로가기는 오픈 12초 뒤로 쳐요(30초면 시험할 빈자리가 거의 없어요)
+  setupRun({ openAt: now - (name === 'queue' ? 1500 : 12000) });
   const s = session;
   const late = 420;
   s.log.open.lateMs = late;

@@ -127,7 +127,13 @@ export default {
     const soldOutNow = (t) => t >= sim.sellOutAt(s.date) && sim.realLeft(s.date, t, { before: 0, keepMs: STEADY_MS }) === 0;
     async function endSoldOut() {
       ending = true;
-      const v = await ctx.modal({ body: '매진되었습니다.', actions: [{ label: '확인', value: 'soldout', main: true }], className: 'st-alert' });
+      // 12-07: '매진되었습니다.' 아래 작은 한 줄(멤버 말투 — ctx.show.soldoutLines). 시험은 첫 줄(.modal-body)만 읽어요.
+      const lines = (ctx.show && ctx.show.soldoutLines) || [];
+      const say = lines.length ? lines[Math.floor(ctx.rng.next() * lines.length)] : '';
+      const body = document.createDocumentFragment();
+      body.append(h('p', { class: 'modal-body' }, '매진되었습니다.'));
+      if (say) body.append(h('p', { class: 'modal-line', 'data-test': 'soldout-line' }, say));
+      const v = await ctx.modal({ body, actions: [{ label: '확인', value: 'soldout', main: true }], className: 'st-alert' });
       if (v === 'soldout') ctx.finish(false, 'soldout');
     }
     const watchSold = (t) => {
