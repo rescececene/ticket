@@ -134,13 +134,13 @@ function addLag(kind, ms = 0, n = 1) {
 }
 
 /** 새 판 준비(이동은 안 해요). openAt 을 안 주면 지금부터 10초 뒤(고정). */
-function setupRun({ diff = runDiff(), openAt = null, seed = null } = {}) {
+function setupRun({ diff = runDiff(), openAt = null, seed = null, endSec = null } = {}) {
   const d = DIFF_IDS.includes(diff) ? diff : FIXED.diff;
   const s = seed ?? params.seed ?? randomSeed();
   const at = openAt ?? clock.now() + FIXED.openDelayMs;
   dropTimeUp();
   session = newSession({ diff: d, seed: s, openAt: at });
-  sim.init({ diff: d, seed: s, openAt: at });
+  sim.init({ diff: d, seed: s, openAt: at, endSec });
   const chaosRng = createRng(s).fork('chaos'); // 렉 난수(같은 씨앗 = 같은 렉)
   chaosSeed = chaosRng.seed;
   chaos.config(d, { on: params.chaos, rng: chaosRng, clock, note: addLag });
@@ -681,6 +681,7 @@ function makeCtx(entry) {
 }
 
 // ── ?screen=이름: 그 화면에서 바로 시작할 수 있게 앞 단계를 그럴듯하게 채워요(시험·개발용) ──
+const DIRECT_END = Object.freeze({ vip: [50, 60], general: [66, 80] }); // 바로가기 판의 매진 초(오픈 뒤) — 12-07 저녁 값 그대로
 function prepareDirect(name) {
   if (name === 'home') return;
   const now = clock.now();
@@ -688,8 +689,10 @@ function prepareDirect(name) {
     setupRun({ openAt: now + FIXED.openDelayMs });
     return;
   }
-  // 12-07 판매가 오픈 기준 고정 시계(sim abs: 8초 시작 · 1분 안팎 매진)라서 바로가기는 오픈 12초 뒤로 쳐요(30초면 시험할 빈자리가 거의 없어요)
-  setupRun({ openAt: now - (name === 'queue' ? 1500 : 12000) });
+  // 12-07 판매가 오픈 기준 고정 시계(sim abs: 10초 시작 · 바로가기 판은 아래 DIRECT_END 대로 1분 안팎 매진)라서 바로가기는 오픈 12초 뒤로 쳐요(30초면 시험할 빈자리가 거의 없어요)
+  // 화면 한가운데로 바로 들어가는 판(날짜 · 보안문자 · 구역 · 좌석 · 결제 · 결과)은 느린 연습 시간표(DIRECT_END)로 팔려요 — 순위에 안 남는 시험 · 개발용이라
+  // 난이도(sim PARAMS abs.endSec)를 당겨도 그 화면을 둘러볼 빈자리가 남아 있게요. 대기열 바로가기는 진짜 시간표 그대로예요.
+  setupRun({ openAt: now - (name === 'queue' ? 1500 : 12000), endSec: name === 'queue' ? null : DIRECT_END });
   const s = session;
   const late = 420;
   s.log.open.lateMs = late;

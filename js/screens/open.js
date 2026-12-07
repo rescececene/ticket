@@ -469,7 +469,11 @@ export default {
     async function goIn() {
       const base = entryDurations(() => ctx.rng.next(), false); // 보통: ① 1~3초 · ② 0.5~2초
       const stallMs = chaos.on ? Math.max(0, Number(chaos.reactionDelay('entryStall')) || 0) : 0;
-      const loadMs = chaos.on ? Math.max(0, Number(chaos.reactionDelay('entryLoad')) || 0) : 0;
+      // 12-07 밤 "없앴던 억까들 최대 0~0.5초로 조정해서 다시 넣어줘 · 터치 안 됨은 없도록, 대신 렉은 있게": 단추는 정각에 바로 열리고(눌러도 안 먹는 때 없음),
+      // 누른 뒤 ② 불러오기 화면이 0~0.5초 더 걸려요(soft). 순번은 안 바뀌어요.
+      const softMs = chaos.on ? Math.max(0, Number(chaos.reactionDelay('soft')) || 0) : 0;
+      if (softMs >= 50) ctx.lag('load', softMs, 0);
+      const loadMs = (chaos.on ? Math.max(0, Number(chaos.reactionDelay('entryLoad')) || 0) : 0) + softMs;
       const dur = { aMs: base.aMs + stallMs, stallAt: stallMs > 0 ? 0.35 + 0.45 * ctx.rng.next() : null, stallMs, bMs: base.bMs + loadMs };
       let shown = false;
       try {

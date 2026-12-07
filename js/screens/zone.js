@@ -9,11 +9,12 @@
 //   구역은 늘 공식 등급색이에요(실제 앱은 잔여석 안내를 안 해요).
 //   다만 그 날짜가 진짜 매진(좌석 화면과 같은 판정)이면 이 화면에서도 바로 "매진되었습니다." → 결과예요
 //   (12-04 사용자: "자리 다팔리면 바로 매진되었습니다 떠야지" — 12-05 검수 A4-9). 구역을 누르고 넘어가길 기다리는 중이어도 창이 먼저예요.
-// 렉: 배치도는 회색 테두리만 먼저 보이고 chaos.reactionDelay('paint') 뒤에 칠해져요(극한 4). 칠해지기 전엔 배치도·구역 단추를 눌러도 반응이 없어요.
-//   '터치 안 됨'·접속자 많음 창이 있으면 칠하기는 그게 끝난 뒤부터예요(chaos.whenCalm — 두 렉이 겹쳐 두 번 빠지지 않게).
+// 렉: 12-07 밤 사용자 "없앴던 억까들 최대 0~0.5초로 조정해서 다시 넣어줘 · 터치 안 됨은 없도록, 대신 렉은 있게" →
+//   이 화면으로 들어올 때 로딩 0~0.5초(chaos.js runTransition), 배치도는 테두리만 보이다 0~0.5초 뒤 칠해져요(chaos.reactionDelay('soft')).
+//   칠해지기 전에 누른 구역은 버리지 않고 칠해지자마자 넘어가요(늦게 먹힐 뿐). 구역을 눌러도 chaos.reactionDelay('zone') 만큼 늦게 넘어가고,
+//   좌석 화면으로 넘어갈 때 로딩은 그대로예요.
 // 작은 폰: 등급 단추를 눌러 생긴 구역 단추 줄이 화면 밖이면 부드럽게 내려서 보여 줘요(등급 단추를 눌렀을 때만).
 //   남은 자리(data-left)는 chaos.reactionDelay('count') 만큼 옛날 정보(몇 초마다 한꺼번에 바뀜).
-//   구역을 눌러도 chaos.reactionDelay('zone') 만큼 늦게 넘어가요.
 
 const GRADE_TABS = ['vip', 'general'];
 const STEADY_MS = 10000; // 좌석 화면(seat.js)과 같은 진짜 매진 기준 — 이만큼 넘게 남아 있을 자리가 하나도 없으면 매진
@@ -35,7 +36,7 @@ export default {
 
     let grade = null; // 고른 등급(없으면 모두 진하게)
     let painted = false;
-    let paintedAt = Infinity; // 배치도가 칠해진 시각(흉내 ms) — 이보다 앞서 누른 건 무시해요
+    let early = null; // 배치도가 칠해지기 전에 마지막으로 누른 구역 — 버리지 않고 칠해지자마자 넘겨요
     let busy = false;
     let ending = false; // "매진되었습니다."를 띄웠나
     const left = new Map(); // 조각 id → 화면에 반영된 남은 자리 수
@@ -143,23 +144,24 @@ export default {
     watchSold(ctx.clock.now()); // 들어올 때 이미 매진이면 들어오자마자 떠요
     ctx.every(1000, watchSold);
 
-    // 배치도는 테두리만 먼저 → 늦게 칠해져요
-    const paintWait = chaos.reactionDelay('paint');
+    // 배치도는 테두리만 먼저 보이다 0~0.5초 뒤 칠해져요(12-07 밤 "없앴던 억까들 최대 0~0.5초로 조정해서 다시 넣어줘" — 예전 0.7~3초).
+    // 칠해지기 전에 누른 구역은 버리지 않고 기억했다가 칠해지자마자 넘어가요("터치 안 됨은 없도록, 대신 렉은 있게").
     const doPaint = () => {
       painted = true;
-      paintedAt = ctx.clock.now();
       map.paint(true);
       refresh();
+      if (early) {
+        const id = early;
+        early = null;
+        enter(id);
+      }
     };
-    if (paintWait > 0) {
-      // '터치 안 됨'·접속자 많음 창이 끝난 뒤부터 칠해요(두 렉이 동시에 흘러 두 번 빠지지 않게 — 12-05 검수 A4-6).
-      // 늦게 칠해진 시간은 실제로 칠해질 때 적어요.
-      chaos.whenCalm().then(() =>
-        ctx.after(paintWait, () => {
-          ctx.lag('paint', paintWait, 1);
-          doPaint();
-        }),
-      );
+    const paintWait = Math.max(0, Number(chaos.reactionDelay('soft')) || 0);
+    if (paintWait >= 16) {
+      ctx.after(paintWait, () => {
+        if (paintWait >= 50) ctx.lag('paint', paintWait, 1); // 0.05초 안쪽은 결과 화면에 '0.0초' 줄이 생기니 안 적어요
+        doPaint();
+      });
     } else doPaint();
 
     /** 등급을 고르면 생기는 구역 단추 줄이 화면 아래 밖이면 부드럽게 내려서 보여 줘요(작은 폰). 등급 단추를 눌렀을 때만 불러요. */
@@ -190,8 +192,13 @@ export default {
 
     // 남은 자리가 0으로 보여도 막지 않고 언제나 좌석 배치도로 들어가요(설계서 ★★★ 3)
     async function enter(zoneId, tapAt) {
-      // 배치도가 칠해지기 전 누름은 무시해요(날짜 화면처럼 — 칠해지는 렉이 공짜가 되지 않게)
-      if (busy || ending || !painted || (tapAt != null && tapAt < paintedAt)) return;
+      void tapAt;
+      if (busy || ending) return;
+      // 배치도가 아직 안 칠해졌으면 누름을 기억했다가 칠해지자마자 넘어가요(늦게 먹힐 뿐 버려지지 않아요 — 12-07 밤)
+      if (!painted) {
+        early = zoneId;
+        return;
+      }
       const z = hall.zoneById(zoneId);
       if (!z) return;
       ctx.bump('tries');

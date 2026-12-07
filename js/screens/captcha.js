@@ -118,7 +118,10 @@ export default {
       const want = shown ? code : null;
       judging = true;
       ok.classList.add('is-wait');
-      const wait = chaos.on ? Math.max(0, Number(chaos.reactionDelay('captcha')) || 0) : 0;
+      // 판정 늦음(captcha) + 12-07 밤 다시 넣은 짧은 렉(soft 0~0.5초 — "터치 안 됨은 없도록, 대신 렉은 있게": 누름은 바로 먹고 판정만 조금 늦어요)
+      const soft = chaos.on ? Math.max(0, Number(chaos.reactionDelay('soft')) || 0) : 0;
+      if (soft >= 50) ctx.lag('tap', soft, 0); // 시간만 더해요(횟수는 captcha 판정 늦음이 이미 세요)
+      const wait = (chaos.on ? Math.max(0, Number(chaos.reactionDelay('captcha')) || 0) : 0) + soft;
       if (wait > 0) await ctx.sleep(wait);
       ok.classList.remove('is-wait');
       if (want && typed === want) {

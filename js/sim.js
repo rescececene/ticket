@@ -122,7 +122,7 @@ export const PARAMS = Object.freeze({
   //   붙는 판이면 빈자리를 누를 때 좋은 자리일수록 덜 잡혀요(grabByWant 25~40%). 떨어지는 판이면 그 등급은 늘 이선좌 → 1분 안에 매진(world — 맨 위 '내 판의 판매 시간표').
   //   아래 buyRate · vipShare · shopScale 은 내가 줄을 서기 전의 '자연 판매'에만 써요(줄을 서면 world 가 시간표를 새로 짜요).
   //   자연 판매: 사 가는 사람 20%, 그중 VIP 를 노리는 사람 60%(VIP 가 먼저 다 팔려요), 고르는 시간 12초 + 감마(2, 40). 풀린 표(취소표)는 없어요.
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], startMs: 8000, minPreMs: 4000, abs: { endSec: { vip: [50, 60], general: [66, 80] }, pow: { vip: 1.2, general: 1.3 } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [20, 25] }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 41], [0.1, 41], [0.2, 38], [0.5, 33], [1, 28], [2, 25], [3, 23], [5, 21]], general: [[0, 45], [0.1, 45], [0.2, 38], [0.5, 33], [1, 28], [2, 25], [3, 23], [5, 21]] }, grabByWant: [[0.3, 70], [0.45, 65], [0.6, 60], [0.75, 55], [1, 50]] }),
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], startMs: 10000, minPreMs: 4000, abs: { endSec: { vip: [32, 42], general: [43, 52] }, pow: { vip: 1.2, general: 1.3 } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [20, 25] }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 41], [0.1, 41], [0.2, 38], [0.5, 33], [1, 28], [2, 25], [3, 23], [5, 21]], general: [[0, 45], [0.1, 45], [0.2, 38], [0.5, 33], [1, 28], [2, 25], [3, 23], [5, 21]] }, grabByWant: [[0.3, 70], [0.45, 65], [0.6, 60], [0.75, 55], [1, 50]] }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -222,6 +222,7 @@ let diff = 'hell';
 let P = PARAMS.hell;
 let seed = 1;
 let openAt = 0;
+let absEnd = null; // 시험 · 개발용 바로가기(?screen=) 판의 매진 초(init 의 endSec) — 없으면 PARAMS.world.abs.endSec
 let batches = new Float64Array([0]); // 대기열이 사람을 들여보내는 때(오픈 뒤 초)
 let procAt = new Float64Array([0]); // batches[i] 때까지 들여보낸 사람 수
 // 날짜 → 좌석마다 { first: 처음 팔린 시각, rel: 다시 풀린 시각, back: 다시 팔린 시각 } (ms, 없으면 Infinity)
@@ -624,10 +625,10 @@ function retime(t0, e) {
       const rho = clamp01(lerpTable(P.winGate[key], myReact / 1000) / 100);
       const keep = Math.min(un.length, Math.round(rho * share * seq.length)); // 내가 들어갈 때 남아 있을 자리 수(세 날짜 평균 = 확률)
       const m = un.length - keep;
-      // 아직 하나도 안 팔렸으면(오픈 직후) 오픈 startMs(8초) 전엔 아무도 못 사요 — 12-07 사용자: "시작하자마자 예매율 올라가는 거 말이 안 돼, 사람들도 과정이 있는데"
+      // 아직 하나도 안 팔렸으면(오픈 직후) 오픈 startMs(10초) 전엔 아무도 못 사요 — 12-07 사용자: "시작하자마자 예매율 올라가는 거 말이 안 돼, 사람들도 과정이 있는데"
       // (맨 앞 사람도 대기열 → 날짜 → 보안문자 → 좌석을 거쳐야 해요). 내가 그보다 일찍 들어가면 '들어가기 전 몫'은 들어간 뒤 몇 초(minPreMs)에 걸쳐 팔려요.
       const fresh = un.length === seq.length;
-      const start = fresh ? Math.max(t0, openAt + (Wd.startMs ?? 8000)) : t0;
+      const start = fresh ? Math.max(t0, openAt + (Wd.startMs ?? 10000)) : t0;
       const preEnd = fresh ? Math.max(enter, start + (Wd.minPreMs ?? 4000)) : enter;
       const shape = 1 / (Wd.bulk[key] || 1);
       for (let j = 0; j < m; j++) {
@@ -658,20 +659,21 @@ function retime(t0, e) {
   }
 }
 
-/** 오픈 기준 고정 판매 시간표(PARAMS.world.abs — 12-07). 오픈 startMs(8초) 뒤부터 팔리기 시작해서
- *  VIP 는 endSec.vip(50~60초), 일반석은 endSec.general(66~80초) 안에 다 팔려요(판마다 · 날짜 인기마다 조금씩 달라요 — 인기 날짜가 먼저).
+/** 오픈 기준 고정 판매 시간표(PARAMS.world.abs — 12-07). 오픈 startMs(10초 — 사용자 "초반 10초는 안 오르게") 뒤부터 팔리기 시작해서
+ *  VIP 는 endSec.vip(32~42초), 일반석은 endSec.general(43~52초 — 12-07 밤 사용자: 실제 기록에 맞춰 "전체 10판 중 2.9판"을 고름. 저녁엔 50~60 · 66~80초) 안에 다 팔려요(판마다 · 날짜 인기마다 조금씩 달라요 — 인기 날짜가 먼저).
  *  팔리는 몫은 (지난 시간 / 전체)^pow — 처음엔 천천히(사람들도 날짜 · 보안문자 · 좌석을 거쳐야 해요), 갈수록 빨리. 좋은 자리부터(sellOrder).
  *  VIP 는 늘 일반석보다 먼저 다 팔려요. 내 입장 시각과 상관없어요. */
 function absSchedule(t0) {
   const W = P.world;
   const A = W.abs;
-  const S = openAt + (W.startMs ?? 8000); // 오픈 기준 — 내가 늦게 서도 판매는 오픈 8초 뒤부터 이미 흘러가고 있어요
+  const S = openAt + (W.startMs ?? 10000); // 오픈 기준 — 내가 늦게 서도 판매는 오픈 10초 뒤부터 이미 흘러가고 있어요
   for (const d of DATE_IDS) {
     const b = book[d];
     const rd = createRng(`${seed}:abs:${d}`);
     const pop = DATE_LEFT[d] ?? 1; // 인기 날짜일수록 작아요 → 더 빨리 매진
-    const endGen = openAt + 1000 * rd.range(A.endSec.general[0], A.endSec.general[1]);
-    const endVip = openAt + 1000 * rd.range(A.endSec.vip[0], A.endSec.vip[1]);
+    const E = absEnd || A.endSec; // 바로가기(?screen=) 판은 느린 연습 시간표(app.js DIRECT_END) — 난이도를 바꿔도 화면 시험이 안 흔들리게
+    const endGen = openAt + 1000 * rd.range(E.general[0], E.general[1]);
+    const endVip = openAt + 1000 * rd.range(E.vip[0], E.vip[1]);
     const T = { general: S + (endGen - S) * pop, vip: Math.min(S + (endVip - S) * pop, S + (endGen - S) * pop - 4000) };
     for (const g of ['gen', 'vip']) {
       const key = g === 'vip' ? 'vip' : 'general';
@@ -858,7 +860,8 @@ function hold(dateId, seatId, decideAt) {
 
 export const sim = {
   /** 새 판 준비. diff: 'practice'|'real'|'hell', seed: 숫자, openAt: 오픈 시각(ms). */
-  init({ diff: d = 'hell', seed: s = 1, openAt: o = Date.now() } = {}) {
+  init({ diff: d = 'hell', seed: s = 1, openAt: o = Date.now(), endSec = null } = {}) {
+    absEnd = endSec && endSec.vip && endSec.general ? endSec : null;
     diff = PARAMS[d] ? d : 'hell';
     P = PARAMS[diff];
     seed = s;

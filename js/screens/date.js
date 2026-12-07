@@ -24,6 +24,7 @@ export default {
 
     let picked = null; // 고른 날짜 id
     let painted = false; // 고를 수 있는 날이 살아났나
+    let early = null; // 살아나기 전에 마지막으로 누른 날 — 버리지 않고 살아나자마자 골라요
     let busy = false; // [선택 >] 처리 중
     let token = 0; // 날짜를 여러 번 누르면 마지막 것만
     let pill = null;
@@ -111,7 +112,12 @@ export default {
 
     ctx.on(grid, 'click', (ev) => {
       const btn = ev.target.closest('button[data-test="date"]');
-      if (!btn || !painted || busy) return;
+      if (!btn || busy) return;
+      // 달력이 아직 안 살아났으면 누른 날을 기억했다가 살아나자마자 골라요(늦게 먹힐 뿐 버려지지 않아요 — 12-07 밤 "터치 안 됨은 없도록, 대신 렉은 있게")
+      if (!painted) {
+        if (opens.some((o) => o.d.id === btn.dataset.date)) early = btn.dataset.date;
+        return;
+      }
       if (btn.dataset.date === picked) return; // 이미 고른 날을 또 누르면 그대로(회차 줄을 다시 불러오지 않아요)
       choose(btn.dataset.date, false);
     });
@@ -143,7 +149,8 @@ export default {
       painted = true;
       grid.classList.remove('is-loading');
       for (const o of opens) o.btn.removeAttribute('aria-disabled');
-      if (s.date && opens.some((o) => o.d.id === s.date)) choose(s.date, true);
+      if (early) choose(early, false);
+      else if (s.date && opens.some((o) => o.d.id === s.date)) choose(s.date, true);
       update(ctx.clock.now());
     })();
   },
