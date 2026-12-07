@@ -130,7 +130,21 @@ export const PARAMS = Object.freeze({
   //   · 이선좌: 보장 판에서 한 번 누를 때 잡힐 확률 50~70% → 35~55%(grabByWant — 이선좌 45~65%, 좋은 자리일수록 이선좌).
   //   · 취소표(cancel): 다른 구역으로 처음 옮기면 1~2자리가 10~14초(예전 20~25초) 풀려요(10판 중 10판 그대로). 보장 판에선 다른 자리처럼 경쟁(이선좌 가능),
   //     떨어지는 판에선 10판 중 2판(luck 0.2)만 '취소표 운'이 붙어 옮긴 구역에서 풀린 동안 누른 자리가 잡혀요(운이 없으면 취소표도 이선좌).
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], startMs: 10000, minPreMs: 4000, abs: { endSec: { vip: [50, 60], general: [66, 80] }, pow: { vip: 1.2, general: 1.3 } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [10, 14], luck: 0.2 }, allWin: false, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [5, 10]], general: [[0, 30], [5, 30]] }, grabByWant: [[0.3, 55], [0.45, 50], [0.6, 45], [0.75, 40], [1, 35]] }),
+  // 12-08 새벽 사용자: "보장 판 아닐 때는 빨리 들어가도 좌석 엄청 많이 남아 있는데 절대 안 되는 거야?" ·
+  //   "사람이 느끼기에 현실적인 티켓팅 구조여야 — 남은 좌석이 엄청 많으면 몇 번 클릭하면 잡혀야 할 거 아니야??" ·
+  //   "설계한 난이도와 실제 사람들 접속 반응속도 비교해서 난이도 조정 · 좌석 선택도 실제 티켓팅과 매우 유사하게 · 전체 성공률 25% 이하" ·
+  //   "보장판 이런 건 없애도 돼, 대신 성공률만 같으면 돼" → 숨은 뽑기를 없애고(allWin) '보이는 대로 잡히는' 구조로:
+  //   · 판의 열기(heat): 판마다 사람들이 몰리는 빠르기가 달라요(씨앗으로 뽑는 난수 하나 — 0 = 느긋한 판 · 1 = 뜨거운 판, 내가 언제 누르든 같아요).
+  //     오픈 뒤 knee 초(일반석 38~62 · VIP 26~46 — 뜨거울수록 일찍)까지 자리의 share(90~96%)가 나가고,
+  //     남은 몇 자리(구역 뒤쪽 · 가장자리)가 매진 시각(endSec — VIP 50~60 · 일반석 66~80초)까지 조금씩 나가요.
+  //     예매율 · 남은 자리 · 좌석 지도가 모두 이 한 시계라, 뜨거운 판은 대기 화면에서부터 예매율이 빨리 오르는 게 보여요.
+  //   · 이선좌는 남은 자리 수를 따라가요(grabByLeft — 그 날짜 그 등급의 남은 몫별 '한 번 눌러 잡힐 확률' %): 넉넉하면 두세 번에 잡히고,
+  //     몇 자리 안 남았으면 사람들이 그 자리에 몰려서 대부분 이선좌예요. 좋은 자리일수록 조금 더 어려워요(grabByWant ÷ 45 를 곱해요).
+  //   · 취소표: 다른 구역으로 처음 옮기면 1~2자리가 10~14초 풀려요(10판 중 10판). 누르면 cancel.grab(8%)로 잡혀요 — 남들도 같이 노려요.
+  //   난이도 맞추기: tests/human10k.mjs 를 실제 기록(반응 분포 · 버전별 성공)에 맞춘 뒤 '[실제 기록 반응 분포로]' 줄이 25% 아래가 되게.
+  //     12-08 01시: H_K=0.8(실제 기록 12-07 저녁 116판과 맞음) → 전체 21.9%(0.2초 안 35 · 0.2~0.3초 23 · 0.3~0.5초 14 · 0.5~1초 9%) ·
+  //     일반석 노림 약 27% · VIP 노림 약 10%. 손이 느린 쪽(H_K=1 H_SCAN=2 — 빠른 매진 22판과 가까움)으로 보면 14.9%.
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.02, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], startMs: 10000, minPreMs: 4000, abs: { endSec: { vip: [50, 60], general: [66, 80] }, pow: { vip: 1.2, general: 1.3 }, heat: { knee: { vip: [26, 46], general: [38, 62] }, share: [0.9, 0.96] } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [10, 14], luck: 0, grab: 0.08 }, doom: { win: 0 }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [5, 10]], general: [[0, 30], [5, 30]] }, grabByWant: [[0.3, 55], [0.45, 50], [0.6, 45], [0.75, 40], [1, 35]], grabByLeft: [[0.02, 1.5], [0.05, 3], [0.1, 8], [0.2, 22], [0.35, 36], [0.5, 46], [0.7, 52], [1, 56]] }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -243,6 +257,7 @@ let sellOrder = {}; // 날짜 → { vip: [좌석 번호…], gen: […] } 팔리
 let cancelFree = new Set(); // 내가 잡을 수 있는 취소표 '날짜:좌석번호'(떨어지는 판이어도 이 자리는 이선좌 없이 잡혀요)
 let cancelSeen = []; // 이번 판에 연 구역 '날짜:구역'(처음 연 구역이 아니면 '다른 곳으로 옮긴 것')
 let cancelDone = false; // 이번 판에 취소표가 이미 풀렸나(한 판에 한 번)
+let heatU = 0.5; // 이번 판의 열기(0 = 느긋한 판 · 1 = 뜨거운 판) — init 때 씨앗으로 뽑아요. 시험은 forceLuck 으로 바꿔요
 let cancelZone = null; // 취소표가 풀린 구역 { dateId, zoneId, first, count, until, lucky } — lucky: 떨어지는 판인데 '취소표 운'(cancel.luck)이 붙은 판
 let luckyKeep = new Map(); // 취소표 운으로 잡힌 자리들 '날짜:좌석번호' → 지켜 주는 끝 시각 — [좌석선택완료]까지 남이 못 가져가요(여러 자리를 차례로 눌러도 다 지켜요)
 const LUCKY_KEEP_MS = 20000;
@@ -714,10 +729,20 @@ function absSchedule(t0) {
       const seq = sellOrder[d][g];
       const n = seq.length; // 모든 자리를 오픈 기준 시계로(내가 서기 전에 팔린 자리도 같은 시계 — 늦게 서면 그만큼 이미 팔려 있어요)
       const inv = 1 / (A.pow[key] || 1);
+      // 판의 열기(heat): knee 까지 share 가 나가고, 남은 몇 자리가 매진 시각까지 고르게 나가요. 열기는 판마다 하나(heatU — init 때 씨앗으로 뽑아요).
+      const H = absEnd ? null : A.heat || null; // 바로가기(?screen=) 판은 열기 없이 느린 연습 시간표 그대로(화면 시험이 안 흔들리게)
+      const rq = createRng(`${seed}:abs:${d}:${g}:heat`);
+      const share = H ? rq.range(H.share[0], H.share[1]) : 1;
+      const hot = clamp01(heatU); // 0 = 느긋한 판(늦게 꺾임) · 1 = 뜨거운 판(일찍 꺾임) — 씨앗으로만 정해요(내가 언제 누르든 같은 판)
+      const kneeSec = H ? H.knee[key][1] + (H.knee[key][0] - H.knee[key][1]) * hot : 0;
+      const knee = H ? Math.max(S + 3000, Math.min(S + (openAt + kneeSec * 1000 - S) * pop, T[key] - 8000)) : 0;
       const rr = createRng(`${seed}:abs:${d}:${g}`);
       for (let j = 0; j < n; j++) {
         const i = seq[j];
-        b.first[i] = S + (T[key] - S) * ((j + rr.next()) / n) ** inv;
+        const u = (j + rr.next()) / n;
+        if (!H) b.first[i] = S + (T[key] - S) * u ** inv;
+        else if (u < share) b.first[i] = S + (knee - S) * (u / share) ** inv; // 몰려서 나가는 몫
+        else b.first[i] = knee + (T[key] - knee) * ((u - share) / (1 - share)); // 남은 몇 자리: 매진 시각까지 고르게
         b.rel[i] = b.back[i] = Infinity;
       }
     }
@@ -830,7 +855,21 @@ function lerpTable(tab, x) {
 }
 
 /** 좌석 한 번 누를 때 잡힐 확률(grabByWant 표 — 좋은 자리일수록 낮음, 없으면 winTable 식). 둘 다 없으면 null. */
-function winChance(i) {
+function winChance(i, dateId = null, t = null) {
+  if (Array.isArray(P.grabByLeft) && P.grabByLeft.length && dateId != null && t != null && book[dateId]) {
+    // 남은 자리가 넉넉하면 잘 잡히고, 몇 자리 안 남았으면 사람들이 몰려 대부분 이선좌예요(그 날짜 그 등급의 남은 몫으로 봐요).
+    const key = gradeKey(i);
+    let left = 0;
+    let all = 0;
+    for (const z of ZONES) {
+      if ((z.grade === 'vip' ? 'vip' : z.grade === 'general' ? 'general' : '') !== key) continue;
+      left += freeCount(dateId, z.first, z.first + z.count, t);
+      all += z.count;
+    }
+    const base = lerpTable(P.grabByLeft, all ? left / all : 0) / 100;
+    const q = Array.isArray(P.grabByWant) ? lerpTable(P.grabByWant, SEATS[i].want) / 45 : 1; // 좋은 자리일수록 조금 더 어려워요
+    return Math.min(0.95, Math.max(0, base * q));
+  }
   if (Array.isArray(P.grabByWant)) return Math.min(0.999, Math.max(0, lerpTable(P.grabByWant, SEATS[i].want) / 100));
   const W = P.winTable;
   if (!W) return null;
@@ -857,13 +896,20 @@ function judge(dateId, i, tapAt, lag, stage = 'tap') {
       keepLucky(dateId, b, i, tapAt);
       return { ok: true, reason: 'ok', soldAt: nextSale(b, i, tapAt) };
     }
+    // (시험용 손잡이 doom.win — 0 이면 꺼짐) 떨어지는 판에서도 누를 때마다 이 확률로 잡혀요. 잡히면 [좌석선택완료]까지 지켜요.
+    const dw = P.doom ? Number(P.doom.win) || 0 : 0;
+    if (dw > 0 && stage === 'tap' && grabRng.next() < dw) {
+      keepLucky(dateId, b, i, tapAt);
+      return { ok: true, reason: 'ok', soldAt: nextSale(b, i, tapAt) };
+    }
     // 떨어지는 판의 등급: 누르면 늘 남이 먼저 잡아요(성공률 상한 — 몇 번을 눌러도 같아요, 운이 없으면 취소표도 마찬가지). 그 자리는 그때부터 팔린 자리예요.
     const at = tapAt + grabRng.next() * Math.max(lag, 1);
     takeSeat(b, i, at);
     return { ok: false, reason: 'taken', soldAt: at };
   }
-  // 보장 판: 취소표도 다른 자리처럼 경쟁해요(12-07 밤 "취소표를 덜 세게 — 이선좌가 나게")
-  const pWin = winChance(i);
+  // 취소표는 풀려 있는 동안 cancel.grab 확률로(남들도 같이 노려요), 다른 자리는 남은 자리 수에 따라 잡혀요
+  const cg = P.cancel && P.cancel.grab != null && cancelFree.has(`${dateId}:${i}`) ? Number(P.cancel.grab) : null;
+  const pWin = cg != null ? cg : winChance(i, dateId, tapAt);
   if (pWin != null && stage === 'grab') return { ok: true, reason: 'ok', soldAt: nxt };
   const pLose = pWin != null ? 1 - pWin : grabOdds(dateId, i, tapAt, lag);
   if (grabRng.next() < pLose) {
@@ -923,6 +969,7 @@ export const sim = {
     cancelFree = new Set();
     cancelSeen = [];
     cancelDone = false;
+    heatU = createRng(`${seed}:heat`).next();
     cancelZone = null;
     luckyKeep = new Map();
     held = [];
@@ -972,6 +1019,11 @@ export const sim = {
     }
     fullDirty[dateId] = true;
     return { seats, until };
+  },
+
+  /** (시험 · 확인용) 이번 판의 열기(0 = 느긋한 판 · 1 = 뜨거운 판) */
+  get heat() {
+    return heatU;
   },
 
   /** (시험 · 확인용) 이번 판에 취소표가 풀린 구역과 '취소표 운' → { dateId, zoneId, until, lucky } | null */
@@ -1125,8 +1177,10 @@ export const sim = {
     if (!gateU || !w || !Number.isFinite(t)) return false;
     const v = clamp01(Number(u) || 0);
     gateU = { vip: v, general: v };
+    heatU = v; // 판의 열기도 같이(0 = 느긋한 판 · 1 = 뜨거운 판)
     updateGate();
-    retime(t, w.e);
+    if (P.world && P.world.abs) absSchedule(t); // 판 종류(보장 · 빨리 팔리는 판)에 맞는 시간표로 다시
+    else retime(t, w.e);
     return true;
   },
 
@@ -1286,7 +1340,8 @@ export const sim = {
     const lag = Math.max(0, Number(lagMs) || 0);
     if (soldNow(b, i, tapAt) || nextSale(b, i, tapAt) <= tapAt + lag || doomed(i, dateId, tapAt)) return 1;
     if (doomedRaw(i)) return 0; // 취소표 운이 붙은 떨어지는 판: 옮긴 구역에서 풀린 동안은 잡혀요
-    const pWin = winChance(i); // judge 와 같은 계산(식이 있으면 식)
+    const cg = P.cancel && P.cancel.grab != null && cancelFree.has(`${dateId}:${i}`) ? Number(P.cancel.grab) : null;
+    const pWin = cg != null ? cg : winChance(i, dateId, tapAt); // judge 와 같은 계산
     return pWin != null ? 1 - pWin : grabOdds(dateId, i, tapAt, lag);
   },
 
