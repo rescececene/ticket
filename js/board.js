@@ -115,6 +115,29 @@ export const API = resolveApi(LOC);
 /** 이 페이지의 판을 기록하나(false 면 startRun 은 아무것도 안 보내고, finishRun 은 순위만 받아 와요 — why 'nosid'). */
 export const RECORD = resolveRecord(LOC);
 
+/** 이 파일을 부른 주소의 ?v=(index.html importmap — 예: 20261208f). 시험(node)에서는 ''. */
+const BUILD = (() => {
+  try {
+    return new URL(import.meta.url).searchParams.get('v') || '';
+  } catch {
+    return '';
+  }
+})();
+
+/** 판 글자 번호(?v= 끝 글자: a=1 … i=9 · j=0 · k=1 …). 글자가 없으면 null. */
+export function buildDigit(ver) {
+  const m = /([a-z])$/.exec(String(ver ?? ''));
+  return m ? (m[1].charCodeAt(0) - 96) % 10 : null;
+}
+
+/** 보내는 렉 시간(ms)의 1의 자리에 판 글자 번호를 적어요 — 기록만 봐도 어느 판(난이도)으로 한 판인지 가릴 수 있게(12-08: 화면을 띄워 둔
+ *  옛 판 기록이 새 판 기록에 섞여 난이도를 잴 수 없었어요). 달라지는 건 0.01초 안쪽이에요. 렉을 모르거나 판을 모르면 그대로. */
+export function tagLag(lagMs, ver) {
+  const d = buildDigit(ver);
+  if (lagMs == null || d == null || !Number.isFinite(Number(lagMs)) || lagMs > 599990) return lagMs;
+  return Math.floor(Math.max(0, lagMs) / 10) * 10 + d;
+}
+
 /** 순위 서버를 쓰나(false 면 순위 칸을 숨겨요). */
 export function isOn() {
   return !!API;
@@ -561,7 +584,7 @@ async function runFinish(j, payload) {
   }
   write('session', KEY.done, sid);
   j.sid = sid;
-  j.body = { sid, device: ensureDevice(), nick: nickForRun(), ...payload };
+  j.body = { sid, device: ensureDevice(), nick: nickForRun(), ...payload, lag_ms: tagLag(payload.lag_ms, BUILD) };
   return send(j);
 }
 

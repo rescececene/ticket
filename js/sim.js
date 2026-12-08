@@ -164,7 +164,23 @@ export const PARAMS = Object.freeze({
   //       꼬리 쪽(cancel.grab · lingerShare · grabByLeft 아래 칸)을 손봐요.
   //     · 단골만 하는 시간대(위 21판의 반응 · 손)는 30~37%, 사람들이 2/20(5~8초 더 여유)으로 몰리면 +4~10%p.
   //     · 다음 맞춤은 전체 한 숫자가 아니라 반응 칸별로 견줘요(150판 · 기기 30대쯤 쌓인 뒤 — 그 전 1~2초 조정은 잡음 따라가기).
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.1, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], lingerShare: [0.05, 0.09], startMs: 10000, minPreMs: 4000, abs: { endSec: { vip: [50, 60], general: [66, 80] }, pow: { vip: 1.2, general: 1.3 }, heat: { knee: { vip: [24, 36], general: [32, 46] }, share: [0.9, 0.96] } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [10, 14], luck: 0, grab: 0.09 }, doom: { win: 0 }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [5, 10]], general: [[0, 30], [5, 30]] }, grabByWant: [[0.3, 55], [0.45, 50], [0.6, 45], [0.75, 40], [1, 35]], grabByLeft: [[0.02, 1.5], [0.05, 3], [0.1, 8], [0.2, 22], [0.35, 36], [0.5, 46], [0.7, 52], [1, 56]] }),
+  // 12-08 오후 — 한 번 더 맞춤(v=20261208f): 위 값(knee 32~46 · 24~36초)의 실제 기록(14:40~16:02)이 28판 중 13판 성공(기기 8대)이었어요.
+  //   · 그중 한 기기(4판 4성공)는 어젯밤 쉬운 판을 띄워 둔 화면으로 보여요(마지막 접속이 그 판 때 · 대기 순서와 결제 끝 시각이 그 판 식) — 빼면 24판 중 9판.
+  //     화면을 띄워 둔 채 [다시 하기]만 누르면 옛 JS 가 남아요 → js/build.js(처음 화면에서 새 판 확인) · 기록의 판 표시(board.js tagLag)를 넣었어요.
+  //   · 일찍 잡은 판(결제 끝 60초 안)은 4판뿐이고, 넘친 건 끝물이에요: 성공 13판 중 9판이 60초 넘어 끝났어요
+  //     (새 기기 하나가 6판 중 5판 — 구역마다 몇 칸 남은 자리 · 취소표를 끝까지 눌러서. 계산 속 사람은 끝물에서 7번쯤 누르는데 빠른 사람은 15~40번).
+  //   · 계산기(tests/human_real.mjs)를 고쳤어요: ① 대기 순서를 반응이 아니라 기록의 '처음 대기 순서'로(--byrank) ② 그 숫자는 누른 뒤 평균 5초(이동 · 불러오기
+  //     연출 뒤)에 처음 그려져요(--drawlag app — 0.6초로 치면 계산 속 사람이 3~4초 일찍 들어가 성공률이 4~6%p 높게 나와요 · 검토에서 잡음)
+  //     ③ 끝물에서 빠르게 끝까지 누르는 버릇(--profile mash). 고친 계산: 02시 판 실제 17/29(59%) ↔ mash 58% · real 46% /
+  //     위 값(14시 판) 실제 13/28(46% — 의심 기기를 빼면 37.5%) ↔ mash 35% · real 22% → 지금 하는 사람들(단골 위주)은 mash 가 맞아요.
+  //   → 끝물만 조였어요(knee 는 그대로 — 당기면 mash 15%로 너무 어려워요): grabByLeft 아래 칸 1.5 · 3 · 8 → 0.5 · 1 · 4(구역에 연두가 몇 칸뿐이면 거의 이선좌 —
+  //     20% 넘게 남은 구역은 전과 같아요) · cancel.grab 0.09 → 0.05 · 끝까지 남는 자리 lingerShare 5~9% → 3~5%(검토: 거의 안 잡히는 연두가 구역마다 7~13칸씩
+  //     오래 떠 있으면 '보이는데 안 잡힌다'로 느껴요 — 진짜 끝물처럼 구역마다 몇 칸만). 매진 시각(endSec)도 그대로예요.
+  //     새 값의 계산(고친 계산기): 오후 28판의 대기 순서로 mash 21.3% · real 13.5% · shy 9% / 12-07 22시 뒤 249판으로 mash 18~20% · real 12~14% · shy 7%
+  //     (mash 반응 칸별: 0.1초 안 48 · 0.1~0.2초 30 · 0.2~0.3초 10 · 0.3~0.5초 7%) → 전체 10판 중 2판쯤(끝물에서 덜 누르는 사람이 많으면 1판 남짓).
+  //     검토(판매 시계 논리 · 조인 표 기준): knee 묶임 0건 · VIP 가 늘 먼저 매진 · 예매율이 내려가는 순간 0 · 표는 단조 — 넉넉한 구역의 확률은 전과 같아요.
+  //   · 다음에 볼 것: 기록의 렉 시간 1의 자리가 판 번호(f = 6)인 판만 골라 반응 칸별로 견줘요(옛 화면 기록이 섞이지 않게).
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.1, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], lingerShare: [0.03, 0.05], startMs: 10000, minPreMs: 4000, abs: { endSec: { vip: [50, 60], general: [66, 80] }, pow: { vip: 1.2, general: 1.3 }, heat: { knee: { vip: [24, 36], general: [32, 46] }, share: [0.9, 0.96] } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [10, 14], luck: 0, grab: 0.05 }, doom: { win: 0 }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [5, 10]], general: [[0, 30], [5, 30]] }, grabByWant: [[0.3, 55], [0.45, 50], [0.6, 45], [0.75, 40], [1, 35]], grabByLeft: [[0.02, 0.5], [0.05, 1], [0.1, 4], [0.2, 22], [0.35, 36], [0.5, 46], [0.7, 52], [1, 56]] }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */

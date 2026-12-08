@@ -32,6 +32,7 @@ import * as hall from './hall.js';
 import { sim } from './sim.js';
 import { chaos } from './chaos.js';
 import { store } from './store.js';
+import { checkBuild } from './build.js';
 import * as ui from './ui.js';
 import { SHOW, NOTES, DIFFS, DIFF_IDS, FIXED, GRADES, dateById } from './show.js';
 
@@ -256,6 +257,16 @@ function afterVisibility() {
   lastAway = { ms: Math.round(b.ms), screen: b.screen, pushed: already || !!mine, by: mine ? 'app' : already ? 'screen' : null };
   trace(lastAway.pushed ? 'away-pushed' : 'away-back', current ? current.name : null);
   checkDeadline();
+}
+
+// ── 새 판 확인(js/build.js) ─────────────────────────────────
+// 화면을 띄워 둔 채 [다시 하기]만 누르면 옛 JS 가 남아요(12-08: 난이도를 바꿔도 옛 화면엔 안 닿았어요). 처음 화면으로 돌아올 때와
+// 처음 화면인 채 다른 앱에 다녀왔을 때, 올라가 있는 판이 내 판과 다르면 한 번 다시 열어요. 1분에 한 번만 물어봐요.
+let buildAskedAt = 0;
+function lookForNewBuild() {
+  if (!APP_VER || !current || current.name !== 'home' || Date.now() - buildAskedAt < 60000) return;
+  buildAskedAt = Date.now();
+  checkBuild({ mine: APP_VER, where: () => ({ screen: current ? current.name : null, running: navigating }) });
 }
 
 // ── 새로고침 → 처음 화면 ───────────────────────────────────
@@ -544,6 +555,7 @@ async function go(name, data) {
     return false;
   }
   mountScreen(entry, data);
+  if (name === 'home' && from) lookForNewBuild(); // 한 판을 끝내고 돌아왔어요 → 그사이 새 판이 올라왔나
   return true;
 }
 
@@ -837,6 +849,9 @@ function boot() {
   // 화면 숨김: window 잡는 단계(capture)에서 화면 모듈보다 먼저, 거품 단계(bubble)에서 화면 모듈 다음에 받아요
   window.addEventListener('visibilitychange', onVisibility, true);
   window.addEventListener('visibilitychange', afterVisibility);
+  window.addEventListener('visibilitychange', () => {
+    if (!document.hidden) lookForNewBuild(); // 처음 화면인 채 오래 두었다 돌아왔어요
+  });
   setInterval(checkDeadline, 250);
   clearLive(); // 새로고침하면 처음 화면(진행 중이던 판은 이어 가지 않아요 — 12-05)
   const start = params.screen ?? 'home';
