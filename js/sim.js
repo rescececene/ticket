@@ -149,7 +149,22 @@ export const PARAMS = Object.freeze({
   //   난이도 맞추기: tests/human10k.mjs 를 실제 기록(반응 분포 · 버전별 성공)에 맞춘 뒤 '[실제 기록 반응 분포로]' 줄이 25% 아래가 되게.
   //     12-08 01:40(검토 반영 뒤): H_K=0.8(실제 기록 12-07 저녁 116판과 맞음) → 전체 약 23%(0.2초 안 41 · 0.2~0.3초 21 · 0.3~0.5초 14 · 0.5~1초 8%) ·
   //     일반석 노림 약 29% · VIP 노림 약 12%. 손이 느린 쪽(H_K=1 H_SCAN=2 — 빠른 매진 22판과 가까움)으로 보면 16%.
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.1, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], lingerShare: [0.05, 0.09], startMs: 10000, minPreMs: 4000, abs: { endSec: { vip: [50, 60], general: [66, 80] }, pow: { vip: 1.2, general: 1.3 }, heat: { knee: { vip: [28, 48], general: [40, 64] }, share: [0.9, 0.96] } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [10, 14], luck: 0, grab: 0.09 }, doom: { win: 0 }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [5, 10]], general: [[0, 30], [5, 30]] }, grabByWant: [[0.3, 55], [0.45, 50], [0.6, 45], [0.75, 40], [1, 35]], grabByLeft: [[0.02, 1.5], [0.05, 3], [0.1, 8], [0.2, 22], [0.35, 36], [0.5, 46], [0.7, 52], [1, 56]] }),
+  // 12-08 낮 — 실제 기록으로 다시 맞춤(사용자 목표 "전체 성공률 25% 이하"): 위 값(knee 일반석 40~64 · VIP 28~48초)으로 한 실제 기록이
+  //   21판 중 14판 성공(반응 0.2초 안 10/10 · 0.2~0.3초 3/4 · 0.3~0.5초 0/5)으로 계산(23%)의 세 배였어요. 계산이 틀린 까닭:
+  //   ① human10k 는 반응을 모형(최소 0.15초)에서 뽑아서 실제 광클 반응(0.02~0.13초)이 빠져 있었고
+  //   ② 사람들은 자리가 넉넉하면 훨씬 빨리 잡아요(뒤쪽 · 옆쪽 구역으로 가서 보이는 자리를 연달아 눌러요 — 계산 속 사람은 한 번에 2~3초 · 구역은 아무 데나).
+  //   실제 결과는 "knee 보다 먼저 좌석 화면에 닿으면 잡는다"와 맞아요(그 식으로 21판 중 13~15판).
+  //   → 새 계산기 tests/human_real.mjs: 실제 기록의 반응을 한 판씩 그대로 넣고, 손 빠르기 · 구역 · 등급 고르기를 실제 기록에 맞췄어요
+  //     (기준 버릇 --profile real: 12-07 저녁 판 실제 84/112 → 계산 82 · 위 값 판 실제 14/21 → 계산 10 · 빠른 매진 판 실제 2/21 → 계산 6).
+  //   → knee 를 일반석 32~46 · VIP 24~36초로 당겼어요(매진 시각 endSec 은 그대로 — 사용자 "매진까지 너무 빠르다").
+  //     검토(기록만으로 따로 한 검산 · 계산기 감사 · 판매 시계 논리 · 실제 예매 견주기)를 거친 추정: 12-07 22시 뒤 실제 209판의 반응으로
+  //     전체 가운데 약 22%(15~33% 사이 — 0.1초 안 55~65 · 0.1~0.2초 33~40 · 0.2~0.3초 10~19 · 그 뒤 4~15%).
+  //     · 판의 약 7할은 knee 뒤(끝물 — 구역마다 연두 몇 칸)에 좌석 화면에 닿아요. 그 사람들이 보이는 칸을 끝까지 누르느냐에 따라
+  //       전체가 18% ↔ 26%로 갈려요(지난 기록으로는 못 가려요 — 기록에 누른 횟수가 없어요). 끝물이 후하게 나오면 knee 를 더 당기지 말고
+  //       꼬리 쪽(cancel.grab · lingerShare · grabByLeft 아래 칸)을 손봐요.
+  //     · 단골만 하는 시간대(위 21판의 반응 · 손)는 30~37%, 사람들이 2/20(5~8초 더 여유)으로 몰리면 +4~10%p.
+  //     · 다음 맞춤은 전체 한 숫자가 아니라 반응 칸별로 견줘요(150판 · 기기 30대쯤 쌓인 뒤 — 그 전 1~2초 조정은 잡음 따라가기).
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.1, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], lingerShare: [0.05, 0.09], startMs: 10000, minPreMs: 4000, abs: { endSec: { vip: [50, 60], general: [66, 80] }, pow: { vip: 1.2, general: 1.3 }, heat: { knee: { vip: [24, 36], general: [32, 46] }, share: [0.9, 0.96] } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [10, 14], luck: 0, grab: 0.09 }, doom: { win: 0 }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [5, 10]], general: [[0, 30], [5, 30]] }, grabByWant: [[0.3, 55], [0.45, 50], [0.6, 45], [0.75, 40], [1, 35]], grabByLeft: [[0.02, 1.5], [0.05, 3], [0.1, 8], [0.2, 22], [0.35, 36], [0.5, 46], [0.7, 52], [1, 56]] }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
