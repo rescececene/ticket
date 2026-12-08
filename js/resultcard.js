@@ -404,7 +404,7 @@ function soldPct(share) {
 
 const HAND_PHASES = Object.freeze(['date', 'captcha', 'seat', 'pay']); // 들어간 뒤 내 손으로 하는 단계
 const PLACE = Object.freeze({ date: '날짜 화면에서', captcha: '보안문자 화면에서', seat: '좌석 화면에서', pay: '결제 화면에서' });
-const FAST_REACT_MS = 200; // 이보다 빠른 반응이면 '반응을 줄이라'는 말은 하지 않아요
+const FAST_REACT_MS = 100; // 이보다 빠른 반응이면 '반응을 줄이라'는 말은 하지 않아요(12-08 저녁 200 → 100: 자리가 31~35초에 빠져서 0.1~0.2초 반응은 대기 순서부터 늦어요)
 
 /** 결과 화면 맨 위 '다음엔 이렇게' 한두 줄(해요체). 숫자는 이 판 기록(정리본)에서만 가져와요.
  *  매진: 들어갔을 때 팔린 비율(sum.entrySold) + 이번 정각 반응(반응이 0.2초 안이면 반응 대신 들어간 뒤 날짜 · 보안문자 시간) · 8분 초과: 8분이 언제부터인지 + 가장 오래 머문 화면 ·
@@ -424,7 +424,7 @@ export function adviceLines(sum) {
     const pct = sum.entrySold == null ? 0 : soldPct(sum.entrySold);
     const react = sum.open && sum.open.reactMs != null ? sec3(sum.open.reactMs) : null;
     const first = pct > 0 ? `들어갔을 때 이미 ${pct}%가 팔려 있었어요. ` : '';
-    // 반응이 0.2초 안인데 매진이면 승부는 반응이 아니라 들어간 뒤 손 시간이에요(12-08: 자리 대부분이 오픈 30~45초에 나가서 빠른 사람도 3판 중 1판은 놓쳐요)
+    // 반응이 0.1초 안인데 매진이면 승부는 반응이 아니라 들어간 뒤 손 시간이에요(12-08 저녁: 자리 대부분이 오픈 30~35초에 나가서 반응이 0.1초 안이어도 3판 중 2판은 놓쳐요)
     const fast = react && Number(sum.open.reactMs) < FAST_REACT_MS;
     if (fast) {
       const hand = tenthMs(sums.date) + tenthMs(sums.captcha);
