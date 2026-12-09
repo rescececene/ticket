@@ -5,7 +5,7 @@
 //     mount(el, ctx, data) { … }   // el: 비어 있는 화면 칸(#screen), data: ctx.go(이름, data) 로 넘긴 값
 //     unmount() { … }              // 타이머·이벤트 정리(ctx.every / ctx.on / ctx.tap 으로 단 것은 저절로 정리돼요)
 //   }
-// 화면 이름: SCREENS(흐름 순서). 이동: ctx.go(이름, data). 자세한 ctx 는 makeCtx() 위 설명을 봐요.
+// 화면 이름: SCREENS(흐름 순서) + SIDE(흐름 밖 옆 화면 — 반응속도 연습 'react'). 이동: ctx.go(이름, data). 자세한 ctx 는 makeCtx() 위 설명을 봐요.
 // 공통 부품(흰 카드 · 점 목록 · 알약 · 동그란 버튼 · 도구 줄 …)은 docs/ui-kit.md 를 봐요.
 //
 // 고정 설정(11-26 사용자): 난이도 지옥 · 1인 1매 · 오픈은 [연습 시작] 누른 10초 뒤(show.js FIXED). 처음 화면은 ctx.begin() 만 불러요.
@@ -40,6 +40,9 @@ import { SHOW, NOTES, DIFFS, DIFF_IDS, FIXED, GRADES, dateById } from './show.js
 export const SCREENS = Object.freeze(['home', 'open', 'queue', 'date', 'captcha', 'zone', 'seat', 'pay', 'result']);
 /** 한 판이 진행 중인 화면들(새로고침·뒤로 가기를 막는 곳, 위 띠에 '나가기'가 보이는 곳). */
 export const FLOW = Object.freeze(['open', 'queue', 'date', 'captcha', 'zone', 'seat', 'pay']);
+/** 실전 흐름 밖 옆 화면(12-09): 'react' = 반응속도 연습 · 결과 · 기록판(js/screens/react.js). 처음 화면에서 렉 없이 바로 가고,
+ *  위 띠 '나가기' · 휴대폰 뒤로 가기 = 처음 화면. 들어갈 때마다(기록판 보기 빼고) 새 판 상태로 시작해요(렉 난수 · 기록이 지난 판과 안 섞이게). */
+export const SIDE = Object.freeze(['react']);
 
 const LIVE_KEY = 'tp-ticket:live'; // 예전 '새로고침해도 이어 가기' 기록 — 지금은 안 쓰고, 남아 있으면 지워요(clearLive)
 
@@ -75,7 +78,7 @@ function readParams(search) {
     fast: fast && fast > 0 ? Math.min(fast, 1000) : 1, // 시간 N배 빠르게
     chaos: q.get('chaos') !== '0', // ?chaos=0 이면 렉 끄기
     // 그 화면으로 바로 가기 — 로컬 시험 주소에서만(12-04 검토: 공개 주소에 ?screen=open 을 붙이면 PC 막기를 건너뛰어서)
-    screen: SCREENS.includes(screen) && LOCAL_HOST ? screen : null,
+    screen: (SCREENS.includes(screen) || SIDE.includes(screen)) && LOCAL_HOST ? screen : null,
     seed: seed != null ? Math.floor(Math.abs(seed)) : null, // 같은 결과가 나오게
     diff: DIFF_IDS.includes(diff) ? diff : null, // (시험용) 난이도 — 없으면 고정값 지옥
   });
@@ -317,6 +320,8 @@ window.addEventListener('popstate', () => {
     armGuard();
     if (navigating || timeUp) return; // '시간 초과' 창이 떠 있으면 [확인]을 눌러야 해요
     sendToEnd('back');
+  } else if (current && SIDE.includes(current.name)) {
+    go('home'); // 반응속도 연습 · 기록판: 뒤로 가기 = 처음 화면
   } else if (navigating) {
     armGuard(); // 화면이 넘어가는 중(로딩)에 누른 뒤로 가기는 먹지 않아요
   } else {
@@ -451,17 +456,17 @@ const QUIT_ON = Object.freeze(['queue', 'date', 'captcha', 'zone', 'seat', 'pay'
 
 /** 맨 위 검은 띠: 예매 페이지는 '나가기'만, 공연 상세는 빈 띠, 처음·결과 화면은 작은 '연습용'만. */
 function setBar(name) {
-  $quit.hidden = !QUIT_ON.includes(name);
+  $quit.hidden = !QUIT_ON.includes(name) && !SIDE.includes(name); // 반응속도 연습에도 '나가기'(→ 처음 화면)
   if ($barTag) $barTag.hidden = FLOW.includes(name);
   $app.dataset.screen = name;
 }
 
 /** 렉 연출을 건너뛰는 이동: 처음 화면으로 가기(나가기), [연습 시작] → 공연 상세(오픈 시각이 '누른 때 + 10초'로 고정이라). */
-const noLag = (from, to) => to === 'home' || (from === 'home' && to === 'open');
+const noLag = (from, to) => to === 'home' || SIDE.includes(to) || (from === 'home' && to === 'open');
 
 /** 화면 이동. 이동 중에 또 부르면 무시하고 false. */
 async function go(name, data) {
-  if (!SCREENS.includes(name)) {
+  if (!SCREENS.includes(name) && !SIDE.includes(name)) {
     console.error(`[app] 없는 화면 이름이에요: ${name}`);
     return false;
   }
@@ -539,6 +544,8 @@ async function go(name, data) {
   setBar(name);
   window.scrollTo(0, 0);
   visits[name] = (visits[name] || 0) + 1;
+  // 반응속도 연습은 들어갈 때마다 새 판 상태(렉 난수 · 렉 기록이 지난 판과 안 섞이게). 기록판만 보러 갈 때는 그대로예요.
+  if (SIDE.includes(name) && !(data && data.view === 'board')) setupRun({ diff: runDiff() });
   const now = clock.now();
   const entry = { name, mod, ac: new AbortController(), enteredAt: now, enterAt: now, visit: visits[name], session };
   // 대기열을 지나 날짜 화면에 들어온 순간부터 좌석 선택 8분(날짜 화면으로 되돌아온 건 그대로)
@@ -546,7 +553,7 @@ async function go(name, data) {
   current = entry;
   navigating = false;
   delete $app.dataset.busy;
-  if (FLOW.includes(name)) armGuard();
+  if (FLOW.includes(name) || SIDE.includes(name)) armGuard();
   trace('enter', name);
 
   if (!mod || typeof mod.mount !== 'function') {
@@ -695,7 +702,7 @@ function makeCtx(entry) {
 // ── ?screen=이름: 그 화면에서 바로 시작할 수 있게 앞 단계를 그럴듯하게 채워요(시험·개발용) ──
 const DIRECT_END = Object.freeze({ vip: [50, 60], general: [66, 80] }); // 바로가기 판의 매진 초(오픈 뒤) — 12-07 저녁 값 그대로
 function prepareDirect(name) {
-  if (name === 'home') return;
+  if (name === 'home' || SIDE.includes(name)) return;
   const now = clock.now();
   if (name === 'open') {
     setupRun({ openAt: now + FIXED.openDelayMs });
@@ -844,7 +851,7 @@ function boot() {
   clock.setFast(params.fast);
   if (params.test) setupTest();
   setupRun({ diff: runDiff() });
-  for (const n of SCREENS) prefetchScreen(n);
+  for (const n of [...SCREENS, ...SIDE]) prefetchScreen(n);
   $quit.addEventListener('click', onQuit);
   // 화면 숨김: window 잡는 단계(capture)에서 화면 모듈보다 먼저, 거품 단계(bubble)에서 화면 모듈 다음에 받아요
   window.addEventListener('visibilitychange', onVisibility, true);

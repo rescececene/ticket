@@ -201,7 +201,16 @@ export const PARAMS = Object.freeze({
   //   · 판정: 새 판 표시(g = 7) 30판에서 11판 이상이면 쉬움(1~2초 더 당김) · 1판 이하면 어려움(2초 풂). 60판(기기 15대)에서 10판 이하면 '25% 아래'.
   //     같이 볼 것: 성공 판의 20일 몫(4할 넘으면 dateGap 을 더 낮춤) · 대기 순서 1,100번 안의 성공(2할 아래면 VIP knee 만 2초 풂) · 끝물 성공(계산 5%p · 실제 아직 0 —
   //     모자라면 knee 를 풀지 말고 취소표를 진짜처럼: 떠 있는 시간 3~6초 · 잡힐 확률 10%).
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.1, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], lingerShare: [0.03, 0.05], startMs: 10000, minPreMs: 4000, abs: { dateGap: 0.5, endSec: { vip: [50, 60], general: [66, 80] }, pow: { vip: 1.2, general: 1.3 }, heat: { knee: { vip: [27, 31], general: [31, 35] }, share: [0.9, 0.96] } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [10, 14], luck: 0, grab: 0.05 }, doom: { win: 0 }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [5, 10]], general: [[0, 30], [5, 30]] }, grabByWant: [[0.3, 55], [0.45, 50], [0.6, 45], [0.75, 40], [1, 35]], grabByLeft: [[0.02, 0.5], [0.05, 1], [0.1, 4], [0.2, 22], [0.35, 36], [0.5, 46], [0.7, 52], [1, 56]] }),
+  // 12-09 저녁 — 이선좌는 따로인 확률(grabFlat): 사용자 "이선좌 너무 많은거같아" · "빨리 들어와서 35번 선택했는데 다 이선좌 떴대" →
+  //   질문 창에서 '조금 쉬워져도 돼' → "이선좌 20%확률로 잡히게 해줘 이건 별도로" → "2번(매진 시각 그대로 · 쉬워져도 됨)인데 10%확률로 바꿔줘" ·
+  //   "매진을 앞당기지는 마 그냥 이선좌는 별도의 확률인거야".
+  //   → 연두 한 칸을 한 번 누를 때 잡힐 확률은 늘 10%예요(구역의 남은 몫 · 자리 좋은 정도와 상관없음 — grabByLeft · grabByWant 는 grabFlat 이 있으면 안 써요).
+  //     취소표도 같은 10%(cancel.grab 5% 보다 커서). 누르는 사이에 팔린 자리(지도가 늦게 바뀐 칸)는 예전처럼 늘 이선좌. 판매 시계(knee · endSec)는 그대로.
+  //   까닭: 그 전 표는 끝물(구역에 연두가 몇 칸 — 대부분의 사람이 이때 닿아요)에서 한 번 잡힐 확률이 1% 안팎이라 한 판에 이선좌가 평균 15번 · 30번 넘는 판이 10판 중 1판이었어요.
+  //   계산(지금 사람들 49판 · 매진 시각 그대로): 끝까지 누르는 버릇(mash) 성공 62%(10판 중 6.2판 · 그 전 17.7%) · 보통(real) 40% · 빨리 떠나는 버릇(shy) 12% —
+  //     한 판 이선좌 평균 9.2 · 5.8 · 2번(그 전 14.7번). 반응 칸별(mash): 0.1초 안 80 · 0.1~0.2초 75 · 0.2~0.3초 60 · 0.3~0.5초 39%.
+  //     목표 '전체 25% 이하'는 넘어요 — 사용자가 '쉬워져도 됨'을 골랐어요(20%면 mash 79%였어요).
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.1, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], lingerShare: [0.03, 0.05], startMs: 10000, minPreMs: 4000, abs: { dateGap: 0.5, endSec: { vip: [50, 60], general: [66, 80] }, pow: { vip: 1.2, general: 1.3 }, heat: { knee: { vip: [27, 31], general: [31, 35] }, share: [0.9, 0.96] } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [10, 14], luck: 0, grab: 0.05 }, doom: { win: 0 }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [5, 10]], general: [[0, 30], [5, 30]] }, grabFlat: 10, grabByWant: [[0.3, 55], [0.45, 50], [0.6, 45], [0.75, 40], [1, 35]], grabByLeft: [[0.02, 0.5], [0.05, 1], [0.1, 4], [0.2, 22], [0.35, 36], [0.5, 46], [0.7, 52], [1, 56]] }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -928,6 +937,8 @@ for (const z of ZONES) if (z.grade !== 'wheel') GROUP_PIECES.set(z.group, [...(G
 
 /** 좌석 한 번 누를 때 잡힐 확률(grabByLeft 표 — 그 구역에 보이는 자리 몫별 · grabByWant 로 좋은 자리일수록 조금 낮게, 없으면 winTable 식). 없으면 null. */
 function winChance(i, dateId = null, t = null) {
+  // 12-09 사용자 "이선좌는 별도의 확률": 있으면 어느 구역 · 어느 자리든 한 번 누를 때 이 확률(%)로 잡혀요
+  if (Number.isFinite(P.grabFlat)) return Math.min(0.95, Math.max(0, P.grabFlat / 100));
   if (Array.isArray(P.grabByLeft) && P.grabByLeft.length && dateId != null && t != null && book[dateId]) {
     // 좌석 지도에 보이는 대로: 그 구역(같은 이름 조각들)에 빈자리가 넉넉하면 잘 잡히고, 몇 칸 안 남았으면 사람들이 그 칸에 몰려 대부분 이선좌예요.
     let left = 0;
