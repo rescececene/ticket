@@ -185,6 +185,34 @@ export function createHuman({ doc, win, now = () => Date.now(), later = (fn, ms)
       return needsUser && safe;
     },
 
+    /** 표를 받는 중이라 시작 전에 기다려야 하나(꺼짐 · 표 있음 · 막힘 · 오류 · 지원 안 됨이면 false) */
+    get needsWait() {
+      return (st === 'loading' || st === 'pending') && !fresh();
+    },
+
+    /** 시작 전 기다리기(12-10 낮 — 막기를 켠 뒤): 표가 오거나 기다릴 게 없어질 때까지. 확인 칸(눌러야 하는 확인)이 뜨면 onUser() 를 한 번 부르고
+     *  userMaxMs 까지 기다려요(사람이 누를 시간), 아니면 maxMs 까지. 표는 가져가지 않아요(시작 요청이 take 로 가져가요). */
+    ready({ maxMs = 8000, userMaxMs = 90_000, onUser = null } = {}) {
+      const t0 = now();
+      let asked = false;
+      return new Promise((resolve) => {
+        const tick = () => {
+          if (!api.needsWait) return resolve();
+          if (needsUser && !asked) {
+            asked = true;
+            try {
+              if (onUser) onUser();
+            } catch {
+              /* 안내를 못 바꿔도 기다리기는 그대로 */
+            }
+          }
+          if (now() - t0 >= (asked ? userMaxMs : maxMs)) return resolve();
+          later(tick, 100);
+        };
+        tick();
+      });
+    },
+
     /** 표가 올 때까지 maxMs 까지 기다려요 → take() 와 같은 값(꺼져 있으면 undefined) */
     wait(maxMs = 0) {
       const t0 = now();

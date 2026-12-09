@@ -10,6 +10,7 @@
 import { bloom, posterTitle } from './open.js';
 import { bestParts } from '../resultcard.js';
 import { isPhoneLike } from '../device.js';
+import { human } from '../human.js';
 
 function dots(ymd) {
   return String(ymd || '').replace(/-/g, '.');
@@ -42,6 +43,24 @@ function startBoardRun() {
       }
     })
     .catch(() => {});
+}
+
+/** 12-10 낮: 순위 서버가 사람 확인이 안 된 시작을 막아서, 확인 표를 받는 중이면 시작 전에 잠깐 기다려요(보통 0초 — 처음 화면에서 미리 받아 둬요).
+ *  확인 칸(눌러야 하는 확인)이 뜨면 로딩 글로 알려 주고 누를 때까지 기다려요(90초까지). 꺼져 있거나(로컬 · PC) 확인이 안 되는 브라우저면 바로 시작해요. */
+export const HUMAN_WAIT_TEXT = '사람 확인 중이에요…';
+export const HUMAN_USER_TEXT = '기록을 남기려면 아래 확인 칸을 눌러 주세요.';
+async function humanGate(ctx, go) {
+  if (!human.needsWait) {
+    go();
+    return;
+  }
+  const cover = ctx.loading(HUMAN_WAIT_TEXT);
+  try {
+    await human.ready({ maxMs: 8000, userMaxMs: 90_000, onUser: () => cover.set(HUMAN_USER_TEXT) });
+  } finally {
+    cover.close();
+  }
+  if (ctx.alive()) go();
 }
 
 // 흐름 글은 실제 앱처럼 붙여 써요('…해주세요' — 12-05 검수)
@@ -112,7 +131,8 @@ export default {
         ctx.alert(PRACTICE_PC_TEXT, { title: '연습 불가' });
         return;
       }
-      ctx.go('react');
+      started = true;
+      humanGate(ctx, () => ctx.go('react'));
     });
     ctx.on(reactBoard, 'click', () => {
       if (!started) ctx.go('react', { view: 'board' });
@@ -128,8 +148,11 @@ export default {
         return;
       }
       started = true;
-      startBoardRun(); // 순위표에 시작 알리기(기다리지 않아요)
-      ctx.begin(); // 지옥 · 1장 · 누른 때부터 10초 뒤 오픈(고정, 주소 ?diff= 는 app.js 가 봐요)
+      // 사람 확인 표가 오면(보통 바로) 시작 — 오픈 10초는 그때부터예요
+      humanGate(ctx, () => {
+        startBoardRun(); // 순위표에 시작 알리기(기다리지 않아요)
+        ctx.begin(); // 지옥 · 1장 · 누른 때부터 10초 뒤 오픈(고정, 주소 ?diff= 는 app.js 가 봐요)
+      });
     });
   },
   unmount() {},

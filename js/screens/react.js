@@ -95,6 +95,13 @@ function ticketStep(el, ctx) {
   ctx.expose('react', { times: [], phase: 'ticket', round: 0, openedAt: null, sent: null });
   const cover = typeof ctx.loading === 'function' ? ctx.loading('') : null;
   human.setSafe(true); // 12-10 낮: 사람 확인 표가 없으면 새로 받고, 체크 칸이 꼭 필요하면 이 로딩 위에 보여 줘요(1회차가 뜨면 app.js 가 다시 숨겨요)
+  const ask = () => {
+    try {
+      if (cover) cover.set('기록을 남기려면 아래 확인 칸을 눌러 주세요.');
+    } catch {
+      /* 글을 못 바꿔도 기다리기는 그대로 */
+    }
+  };
   const done = (r) => {
     try {
       if (cover) cover.close();
@@ -104,7 +111,11 @@ function ticketStep(el, ctx) {
     if (!ctx.alive()) return;
     ctx.go('react', { round: 0, tok: r && r.kind === 'ok' ? r.tok : null, noTok: r && r.kind === 'refused' ? r.why : null });
   };
-  startReact().then(done, () => done(null));
+  // 확인 칸이 뜨면 누를 때까지(90초까지) 기다렸다가 입장권을 받아요([다시 하기]로 바로 온 때도)
+  human
+    .ready({ maxMs: 6000, userMaxMs: 90_000, onUser: ask })
+    .then(() => (ctx.alive() ? startReact() : null))
+    .then(done, () => done(null));
 }
 
 /** 아래 단추 줄: [반응속도 연습] · [처음으로] (기록판 화면) */
