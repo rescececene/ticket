@@ -515,8 +515,9 @@ const looksLikeBoard = (d) => !!d && d.today && typeof d.today === 'object';
 let gen = 0; // startRun 마다 1씩 늘어요(새 판)
 let starting = null; // { gen, promise } 진행 중인 시작 요청
 let startWhy = null; // 시작을 서버가 안 받은 이유(12-10 낮: 'human' = 사람 확인이 안 됨) — 결과 화면 한 줄에 써요
-/** 사람 확인 표를 기다리는 가장 긴 시간(ms). 오픈은 누른 때 + 10초라 그 안에 보내면 돼요(판은 기다리지 않고 바로 시작해요) */
-const HUMAN_WAIT_MS = 8000;
+/** 사람 확인 표를 기다리는 가장 긴 시간(ms). 처음 화면이 표를 받은 뒤에 시작해서(v=20261210d) 보통 0이에요.
+ *  12-10 점검: 8초 → 1초(서버는 기다린 시간을 1.5초까지만 쳐 줘요 — 더 기다리면 기록이 실제보다 짧아져서) */
+const HUMAN_WAIT_MS = 1000;
 let job = null; // 이번 판 결과 보내기 { gen, sid, body, promise, saved, resend, resent }
 let last = null; // 마지막으로 받은 순위 data
 
