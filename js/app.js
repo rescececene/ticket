@@ -33,6 +33,9 @@ import { sim } from './sim.js';
 import { chaos } from './chaos.js';
 import { store } from './store.js';
 import { checkBuild } from './build.js';
+import { human, HUMAN_KEY, HUMAN_SRC } from './human.js';
+import { API, RECORD } from './board.js';
+import { isPhoneLike } from './device.js';
 import * as ui from './ui.js';
 import { SHOW, NOTES, DIFFS, DIFF_IDS, FIXED, GRADES, dateById } from './show.js';
 
@@ -545,6 +548,8 @@ async function go(name, data) {
   $screen.className = `screen screen-${name}`;
   $screen.dataset.screen = name;
   setBar(name, data);
+  // 사람 확인(12-10 · js/human.js): 처음 · 결과 · 기록판 화면에서만 새 표를 받고 확인 칸을 보여 줘요(게임 화면을 가리지 않게)
+  human.setSafe(name === 'home' || name === 'result' || (name === 'react' && !!data && (data.view === 'result' || data.view === 'board')));
   window.scrollTo(0, 0);
   visits[name] = (visits[name] || 0) + 1;
   // 반응속도 연습은 회차마다(들어갈 때마다) 새 판 상태(렉 난수 · 렉 기록이 지난 회차와 안 섞이게 — 오픈 시각은 react.js 가 회차마다 '지금 + 5초'로 정해요).
@@ -849,6 +854,19 @@ function watchDock() {
   new MutationObserver(look).observe($screen, { childList: true, subtree: true });
 }
 
+/** 사람 확인(12-10 · js/human.js) 켜기 — 기록을 보내는 곳(공개 주소 · 폰)에서만. 이 기기(localhost)에서는 ?human=mock 일 때만 켜요:
+ *  시험 대본이 순위 서버 흉내 주소로 주는 흉내 파일을 받아서 바깥 요청이 없어요. PC 는 판을 시작할 수 없으니 안 켜요. */
+function startHuman() {
+  if (!API || !RECORD) return;
+  let src = HUMAN_SRC;
+  if (LOCAL_HOST) {
+    if (new URLSearchParams(location.search).get('human') !== 'mock') return;
+    src = `${API}/turnstile-stub.js`;
+  }
+  if (!isPhoneLike(navigator, { skipGpu: params.test && LOCAL_HOST })) return;
+  human.init({ src, sitekey: HUMAN_KEY });
+}
+
 // ── 시작 ───────────────────────────────────────────────────
 function boot() {
   watchDock();
@@ -865,6 +883,7 @@ function boot() {
   });
   setInterval(checkDeadline, 250);
   clearLive(); // 새로고침하면 처음 화면(진행 중이던 판은 이어 가지 않아요 — 12-05)
+  startHuman();
   const start = params.screen ?? 'home';
   prepareDirect(start);
   go(start);

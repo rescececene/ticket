@@ -26,6 +26,7 @@
 
 import { API, RECORD, ensureDevice, getNick, setNick, cleanNick, myBadge, NICK_MAX } from './board.js';
 import { medalOf, TROPHY_SVG } from './board-view.js';
+import { takeHuman } from './human.js';
 
 export const ROUNDS = 10; // 한 묶음 = [예매하기] 10번
 export const TIME_MAX = 5000; // 서버가 받는 한 회차 최대(ms)
@@ -161,7 +162,8 @@ export async function startReact() {
   } catch {
     return { kind: 'fail' };
   }
-  const r = await call('/react/start', { device }, START_TIMEOUT);
+  const ts = takeHuman(); // 사람 확인 표(js/human.js) — 꺼져 있으면 아무것도 안 넣어요
+  const r = await call('/react/start', ts === undefined ? { device } : { device, ts }, START_TIMEOUT);
   const d = r.data;
   if (r.status !== 200 || !d) return { kind: 'fail' };
   if (d.ok === true && typeof d.tok === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(d.tok)) return { kind: 'ok', tok: d.tok };

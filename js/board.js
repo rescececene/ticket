@@ -55,6 +55,7 @@
 import * as hall from './hall.js';
 import { shownRank } from './sim.js';
 import * as show from './show.js';
+import { takeHuman } from './human.js';
 
 // ── 서버 주소 ───────────────────────────────────────────────
 export const DEFAULT_API = 'https://ticket-board.get943.workers.dev';
@@ -541,7 +542,9 @@ export function startRun() {
   } catch {
     return Promise.resolve(null);
   }
-  const promise = call('/run/start', { device: dev }, START_TIMEOUT)
+  // 12-10: 사람 확인 표(js/human.js)를 같이 보내요 — 꺼져 있으면(로컬 · PC) 아무것도 안 넣어요. 표를 기다리느라 시작을 늦추지 않아요
+  const ts = takeHuman();
+  const promise = call('/run/start', ts === undefined ? { device: dev } : { device: dev, ts }, START_TIMEOUT)
     .then((r) => {
       const sid = r.data && typeof r.data.sid === 'string' && SID_RE.test(r.data.sid) ? r.data.sid : null;
       if (my !== gen) return null; // 그사이 새 판이 시작됐어요
