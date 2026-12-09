@@ -2,7 +2,7 @@
 // 고르는 칸은 하나도 없어요(난이도 지옥 · 1장 · [연습 시작] 10초 뒤 오픈 고정). '연습용'은 위 띠 왼쪽에 작게 떠요.
 // 시험 계약: 시작 [data-test="start"] → ctx.begin(...). 주소 ?diff= 가 있으면 그 난이도(시험용, 화면에는 안 보여요).
 //   반응속도 연습 [data-test="react-start"] → 'react' · 반응속도 기록판 보기 [data-test="react-board-link"] → 'react' { view: 'board' }
-//   맨 위 빈 자리 <div class="hm-srvclock" data-srvclock> — 서버 시계 띠를 붙이는 곳(12-09)
+//   서버 시계 띠는 여기 없어요(12-09 밤 사용자 "실전 모드 들어가면 상단에 떠야지") — 오픈 대기 화면(open.js) · 반응속도 연습 화면 맨 위에 떠요.
 // 순위표: [연습 시작]을 누르면 js/board.js 의 startRun() 을 불러요(서버가 시작 시각을 적어요).
 //   board.js 는 미리 동적 import 해 두고(try/catch), 없거나 실패하면 조용히 넘어가요(그 판은 순위 기록만 안 남아요).
 //   startRun 은 기다리지 않아요 — 연습 시작을 막지 않아요.
@@ -10,11 +10,6 @@
 import { bloom, posterTitle } from './open.js';
 import { bestParts } from '../resultcard.js';
 import { isPhoneLike } from '../device.js';
-import { mountServerClock } from '../srvclock.js';
-
-// 서버 시계 띠(12-09 사용자 "예매처 서버 시간 띄워 줘 · 서버 시간은 다 보여 주고"): 순위 서버 /time 이 예매처 서버 시각을 대신 재 와요(밀리초까지).
-// 다시 맞추는 간격은 2분(기본 1분) — 띄워 둔 사람 한 명이 1분에 5번씩 부르면 예매 당일 순위 서버 하루 한도(10만 요청)에 부담이라서. 2분 사이 어긋남은 15ms 안쪽이에요.
-const CLOCK_SYNC_MS = 120000;
 
 function dots(ymd) {
   return String(ymd || '').replace(/-/g, '.');
@@ -49,11 +44,9 @@ function startBoardRun() {
     .catch(() => {});
 }
 
-/** 지금 떠 있는 서버 시계 띠({ destroy }) — 처음 화면이 내려갈 때 멈춰요 */
-let serverClock = null;
-
 // 흐름 글은 실제 앱처럼 붙여 써요('…해주세요' — 12-05 검수)
 const PC_TEXT = ['PC에서는 예매할 수 없습니다.', '모바일에서 이용해주세요.'].join(String.fromCharCode(10));
+const PRACTICE_PC_TEXT = ['PC에서는 반응속도 연습을 할 수 없습니다.', '모바일에서 이용해주세요.'].join(String.fromCharCode(10));
 
 export default {
   mount(el, ctx) {
@@ -87,10 +80,7 @@ export default {
       '반응속도 기록판 보기',
     );
 
-    const clockSlot = h('div', { class: 'hm-srvclock', 'data-srvclock': '' });
     el.append(
-      // 서버 시계 띠 자리(12-09) — 맨 위(그림보다 위). 띠는 아래에서 mountServerClock 이 붙여요.
-      clockSlot,
       h('div', { class: 'hm-hero' }, bloom(svg, { shade: 'bottom' }), posterTitle(h, show)),
       h(
         'div',
@@ -113,16 +103,16 @@ export default {
 
     loadBoard(); // 누르는 순간 바로 부를 수 있게 미리 받아 둬요
 
-    // 서버 시계 띠 — 로컬 미리보기(순위 서버 주소 없음)면 띠 안에 '서버 시간 없음'만 떠요. 무엇이 잘못돼도 처음 화면은 그대로예요.
-    try {
-      serverClock = mountServerClock(clockSlot, { syncEveryMs: CLOCK_SYNC_MS });
-    } catch {
-      serverClock = null;
-    }
-
     let started = false;
+    // 12-09 사용자 "반응속도도 PC 안 되게 막아줘" — 실전과 같은 가리기(기록판 보기는 PC 도 돼요)
     ctx.on(practice, 'click', () => {
-      if (!started) ctx.go('react');
+      if (started) return;
+      const localTest = !!ctx.params.test && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+      if (!isPhoneLike(navigator, { skipGpu: localTest })) {
+        ctx.alert(PRACTICE_PC_TEXT, { title: '연습 불가' });
+        return;
+      }
+      ctx.go('react');
     });
     ctx.on(reactBoard, 'click', () => {
       if (!started) ctx.go('react', { view: 'board' });
@@ -142,13 +132,5 @@ export default {
       ctx.begin(); // 지옥 · 1장 · 누른 때부터 10초 뒤 오픈(고정, 주소 ?diff= 는 app.js 가 봐요)
     });
   },
-  unmount() {
-    // 띠는 문서에서 빠지면 스스로 멈추지만, 여기서도 바로 멈춰요(요청 안 나가게)
-    try {
-      if (serverClock) serverClock.destroy();
-    } catch {
-      /* 멈추기에 실패해도 화면 이동은 그대로 */
-    }
-    serverClock = null;
-  },
+  unmount() {},
 };

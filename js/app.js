@@ -40,8 +40,9 @@ import { SHOW, NOTES, DIFFS, DIFF_IDS, FIXED, GRADES, dateById } from './show.js
 export const SCREENS = Object.freeze(['home', 'open', 'queue', 'date', 'captcha', 'zone', 'seat', 'pay', 'result']);
 /** 한 판이 진행 중인 화면들(새로고침·뒤로 가기를 막는 곳, 위 띠에 '나가기'가 보이는 곳). */
 export const FLOW = Object.freeze(['open', 'queue', 'date', 'captcha', 'zone', 'seat', 'pay']);
-/** 실전 흐름 밖 옆 화면(12-09): 'react' = 반응속도 연습 · 결과 · 기록판(js/screens/react.js). 처음 화면에서 렉 없이 바로 가고,
- *  위 띠 '나가기' · 휴대폰 뒤로 가기 = 처음 화면. 들어갈 때마다(기록판 보기 빼고) 새 판 상태로 시작해요(렉 난수 · 기록이 지난 판과 안 섞이게). */
+/** 실전 흐름 밖 옆 화면(12-09): 'react' = 반응속도 연습(회차마다 같은 화면을 다시 띄워요 — 실전 오픈 대기 화면 그대로) · 결과 · 기록판(js/screens/react.js).
+ *  처음 화면에서 렉 없이 바로 가고, 휴대폰 뒤로 가기 · 결과 화면의 위 띠 '나가기' = 처음 화면(회차 화면은 공연 상세처럼 빈 띠 — 그림 위 ← 로 나가요).
+ *  들어갈 때마다(결과 · 기록판 보기 빼고) 새 판 상태로 시작해요(렉 난수 · 기록이 지난 회차와 안 섞이게). */
 export const SIDE = Object.freeze(['react']);
 
 const LIVE_KEY = 'tp-ticket:live'; // 예전 '새로고침해도 이어 가기' 기록 — 지금은 안 쓰고, 남아 있으면 지워요(clearLive)
@@ -454,10 +455,12 @@ const visits = {};
 /** '나가기'가 보이는 화면 — 실제 예매 페이지(대기열부터). 공연 상세(open)는 실제 앱처럼 '나가기' 없이 그림 위 ← 로 나가요. */
 const QUIT_ON = Object.freeze(['queue', 'date', 'captcha', 'zone', 'seat', 'pay']);
 
-/** 맨 위 검은 띠: 예매 페이지는 '나가기'만, 공연 상세는 빈 띠, 처음·결과 화면은 작은 '연습용'만. */
-function setBar(name) {
-  $quit.hidden = !QUIT_ON.includes(name) && !SIDE.includes(name); // 반응속도 연습에도 '나가기'(→ 처음 화면)
-  if ($barTag) $barTag.hidden = FLOW.includes(name);
+/** 맨 위 검은 띠: 예매 페이지는 '나가기'만, 공연 상세는 빈 띠, 처음·결과 화면은 작은 '연습용'만.
+ *  반응속도 연습의 회차 화면(react 에 data.view 없음)은 실전 공연 상세 그대로라 빈 띠예요(12-09 밤) — 결과 · 기록판(data.view)은 '나가기'(→ 처음 화면). */
+function setBar(name, data) {
+  const practiceRound = name === 'react' && !(data && data.view);
+  $quit.hidden = !QUIT_ON.includes(name) && !(SIDE.includes(name) && !practiceRound);
+  if ($barTag) $barTag.hidden = FLOW.includes(name) || practiceRound;
   $app.dataset.screen = name;
 }
 
@@ -541,11 +544,12 @@ async function go(name, data) {
   $screen.replaceChildren();
   $screen.className = `screen screen-${name}`;
   $screen.dataset.screen = name;
-  setBar(name);
+  setBar(name, data);
   window.scrollTo(0, 0);
   visits[name] = (visits[name] || 0) + 1;
-  // 반응속도 연습은 들어갈 때마다 새 판 상태(렉 난수 · 렉 기록이 지난 판과 안 섞이게). 기록판만 보러 갈 때는 그대로예요.
-  if (SIDE.includes(name) && !(data && data.view === 'board')) setupRun({ diff: runDiff() });
+  // 반응속도 연습은 회차마다(들어갈 때마다) 새 판 상태(렉 난수 · 렉 기록이 지난 회차와 안 섞이게 — 오픈 시각은 react.js 가 회차마다 '지금 + 5초'로 정해요).
+  // 결과 · 기록판(data.view)을 보러 갈 때는 그대로예요.
+  if (SIDE.includes(name) && !(data && data.view)) setupRun({ diff: runDiff() });
   const now = clock.now();
   const entry = { name, mod, ac: new AbortController(), enteredAt: now, enterAt: now, visit: visits[name], session };
   // 대기열을 지나 날짜 화면에 들어온 순간부터 좌석 선택 8분(날짜 화면으로 되돌아온 건 그대로)

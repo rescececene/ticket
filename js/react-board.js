@@ -194,9 +194,8 @@ const CSS = `
 .screen-react .rx-cell.is-now{border-color:var(--purple,#7e38e4);box-shadow:0 0 0 1px var(--purple,#7e38e4) inset}
 .screen-react .rx-cell.is-empty b{color:#c4c4c4}
 .screen-react .rx-cell.is-slow b{color:#b3261e}
-.screen-react .rx-dock .rx-book{min-height:50px;border-radius:8px;font-size:17px}
-.screen-react .rx-snack{position:absolute;left:50%;bottom:calc(100% + 12px);max-width:calc(100% - 32px);padding:10px 16px;border-radius:8px;background:rgba(34,34,36,.9);color:#fff;font-size:14px;line-height:1.45;white-space:nowrap;opacity:0;transform:translateX(-50%);transition:opacity .15s;pointer-events:none}
-.screen-react .rx-snack.is-on{opacity:1}
+.screen-open .rx-chip{position:absolute;top:11px;left:52px;z-index:1;display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:999px;background:rgba(17,17,17,.55);color:#fff;font-size:14px;font-weight:600;line-height:1;letter-spacing:-.01em;white-space:nowrap;pointer-events:none}
+.screen-open .rx-chip b{margin-left:4px;font-weight:800;font-variant-numeric:tabular-nums}
 .screen-react .rx-sum{margin-top:18px;padding:20px 18px 18px;border-radius:14px;background:var(--bg-gray,#f0f1f3);text-align:center}
 .screen-react .rx-sum-cap{color:#55555b;font-size:15px;font-weight:600}
 .screen-react .rx-avg{display:block;margin-top:2px;color:#111;font-size:46px;font-weight:800;line-height:56px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}

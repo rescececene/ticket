@@ -29,6 +29,14 @@
 //   남기는 것: session.openInfo = { btnLateMs, reactMs, netMs, netSource } (결과 화면 '버튼 늦게 열림'·'내 반응' · 대기 화면 '통신'),
 //     session.log.open = { lateMs(= 내 반응), reactMs, btnLateMs, netMs, netSource, netProbeMs, rankLateMs, lagMs, unlockAt, openedAt, stuckUntil }.
 //   보장은 없어요(12-04 사용자). 내 반응(켜진 뒤 마지막 누름)은 순번에만 들어가요.
+//   서버 시간 띠(12-09 밤 사용자 "실전 모드 들어가면 상단에 떠야지"): 이 화면 맨 위(큰 그림보다 위, 화면 폭 그대로)에 js/srvclock.js 띠가 떠요
+//     — 맨 위 빈 자리 <div class="dt-srvclock" data-srvclock>. 2분마다 다시 맞춰요. 화면이 내려갈 때(← · ① 이동 화면으로 갈 때) destroy().
+//
+// 연습 모드(12-09 밤 사용자 "반응속도 화면 실제 화면처럼 팝업도 다 띄워 두고") — data.practice 가 있으면 반응속도 연습 한 회차예요(js/screens/react.js 가 불러요):
+//   data.practice = { openAt, onOpen(openedAt), onTap({ openedAt, firedAt, tapAt, reactMs, taps, lagMs }) }
+//   그림 · 탭 · 시트 · 동의 · 오픈 전 처리 · 렉 · 마지막 누름 규칙은 실전과 같은 코드예요. 다른 점은 이것뿐:
+//     오픈 시각 = data.practice.openAt(회차마다 화면이 뜬 때 + 5초) · 'openStuck'(↻ 눌러야 열림) 안 걸림 · 통신 재기 안 함 ·
+//     누름이 처리되면 sim.joinQueue · ① 이동 화면 대신 onTap 만 부르고 끝. ← 는 그대로 ctx.quit()(처음 화면).
 //
 // 다른 화면도 쓰는 것: export function bloom(svg, opts) — 보라 수채 그림(SVG). 처음 화면·대기열 아래 띠가 같이 써요.
 
@@ -37,6 +45,11 @@ import { mountWaitSheet } from './waitsheet.js';
 import { createTapLog } from '../taps.js';
 import { makeAgree } from './agree.js';
 import { probeNet, pingUrl, readNetCache, writeNetCache } from '../netprobe.js';
+import { mountServerClock } from '../srvclock.js';
+
+// 서버 시계 띠를 다시 맞추는 간격(기본 1분 → 2분): 띄워 둔 사람 한 명이 1분에 5번씩 부르면 예매 당일 순위 서버 하루 한도(10만 요청)에 부담이라서.
+// 2분 사이 어긋남은 15ms 안쪽이에요.
+const CLOCK_SYNC_MS = 120000;
 
 // ── 보라 수채 그림 ────────────────────────────────────────────
 let artNo = 0;
@@ -198,6 +211,9 @@ export default {
     const s = ctx.session;
     const show = ctx.show;
     const fromRefresh = !!(data && data.reason === 'refresh');
+    // 연습 모드(맨 위 설명): 오픈 시각은 react.js 가 정한 때(화면이 뜬 때 + 5초). 이 판 세션은 연습 전용(app.js 가 들어올 때마다 새로 만들어요).
+    const practice = data && data.practice && typeof data.practice.onTap === 'function' ? data.practice : null;
+    if (practice && Number.isFinite(practice.openAt)) s.openAt = practice.openAt;
     // 새로고침해도 이어지게 session.log.open 에 적어 두는 값: unlockAt(서버가 여는 때) · stuckUntil(먹통이 저절로 풀리는 때) · openedAt(단추가 열린 때)
     const L = s.log.open || (s.log.open = {});
     const kept = (v) => (fromRefresh && typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -214,7 +230,7 @@ export default {
       L.unlockNoted = true;
     }
     // '새로고침해야 열리는' 렉
-    let stuck = !fromRefresh && !!chaos.roll('openStuck');
+    let stuck = !fromRefresh && !practice && !!chaos.roll('openStuck'); // 연습은 '새로고침해야 열림'이 없어요(연습을 망쳐서)
     // 먹통이어도 늦어도 5초 안에는 저절로 풀려요(11-27 사용자: "5초 안에 뜨게 해 줘"). ↻ 를 누르면 그 전에 바로 풀려요.
     const stuckUntil = s.openAt + 3000 + Math.round(ctx.rng.next() * 2000);
     if (stuck) L.stuckUntil = stuckUntil;
@@ -231,7 +247,7 @@ export default {
     // 통신 재기(12-04 사용자: "lte, wifi 속도") — 오픈 전 카운트다운 동안 이 폰에서 순위 서버까지 실제 왕복을 한 번 재 둬요(js/netprobe.js).
     // 순위 기록을 보내는 판에서만 재요(로컬 미리보기는 ?api= 가 없으면 안 재서 바깥 요청이 없어요).
     // session.log.open.netProbeMs 에 적어 두고, 새로고침해도 이미 잰 값이 있으면 다시 안 재요. 누른 뒤에 끝나면 안 써요.
-    if (!Number.isFinite(L.netProbeMs)) {
+    if (!practice && !Number.isFinite(L.netProbeMs)) {
       const pingAt = pingUrl(location);
       // 12-04: 10분 안에 이 탭에서 잰 값이 있으면 다시 안 재요(순위 서버 요청 아끼기 — js/netprobe.js readNetCache)
       const cached = pingAt ? readNetCache() : null;
@@ -328,7 +344,28 @@ export default {
     const dock = h('div', { class: 'dock dt-dock' }, snack, agree.el, book);
 
     const page = h('div', { class: 'dt' }, hero, tabs, h('div', { class: 'dt-body' }, panels));
-    el.append(page, dock);
+    // 서버 시간 띠 자리(12-09 밤) — 맨 위(큰 그림보다 위). 띠는 아래에서 mountServerClock 이 붙여요.
+    const clockSlot = h('div', { class: 'dt-srvclock', 'data-srvclock': '' });
+    el.append(clockSlot, page, dock);
+
+    // 서버 시계 띠 — 로컬 미리보기(순위 서버 주소 없음)면 띠 안에 '서버 시간 없음'만 떠요. 무엇이 잘못돼도 화면은 그대로예요.
+    // 화면이 내려갈 때(ctx.signal 끊김 — ← · 뒤로 가기 · 연습 다음 회차)와 ① 이동 화면으로 갈 때 멈춰요(요청 안 나가게).
+    let serverClock = null;
+    try {
+      serverClock = mountServerClock(clockSlot, { syncEveryMs: CLOCK_SYNC_MS });
+    } catch {
+      serverClock = null;
+    }
+    const stopClock = () => {
+      const sc = serverClock;
+      serverClock = null;
+      try {
+        if (sc) sc.destroy();
+      } catch {
+        /* 멈추기에 실패해도 화면 이동은 그대로 */
+      }
+    };
+    ctx.signal.addEventListener('abort', stopClock, { once: true });
 
     // 설계서 ★★★ 8번: 공연 상세가 뜨면 '예매 대기' 시트가 처음부터 떠 있어요(오픈 전일 때만). 붙이는 법은 docs/waitsheet-notes.md
     const sheet = mountWaitSheet(el, {
@@ -362,6 +399,7 @@ export default {
       book.classList.remove('is-off');
       book.setAttribute('aria-disabled', 'false');
       sheet.setReady(true); // 시트 "티켓 예매하기"도 같은 때 살아나요('새로고침해야 열림'이면 ↻ 뒤 같이)
+      if (practice && typeof practice.onOpen === 'function') practice.onOpen(openedAt); // 연습: 3초 안에 안 누름을 react.js 가 재요
     };
     const tryUnlock = (t) => {
       if (stuck && !reloading && t >= stuckUntil) {
@@ -448,6 +486,11 @@ export default {
       const tapAt = last ? last.at : info.tapAt;
       // 대기 순번용 늦음 = 내 반응 + 늦게 열린 몫(0.8초 넘는 만큼의 15%, 많아야 0.3초) + (통신 − 보통 0.04초)(위 설명)
       const reactMs = Math.round(Math.max(0, tapAt - openedAt));
+      if (practice) {
+        // 연습(맨 위 설명): 순번 · 통신 · ① 이동 화면 없이 내 반응만 넘기고 끝(다음 회차는 react.js 가 띄워요)
+        practice.onTap({ openedAt, firedAt, tapAt, reactMs, taps: last ? last.taps : 1, lagMs: info.lagMs, via: info.source });
+        return;
+      }
       const btnLateMs = Math.round(Math.max(0, openedAt - s.openAt));
       // 통신: 오픈 전에 잰 이 폰의 실제 편도(js/netprobe.js), 못 쟀으면 0.03~0.05초 무작위. 순번엔 보통(0.04초)과의 차이를 ±0.01초까지만.
       // 무작위 값은 언제나 뽑아요(잰 값을 써도 같은 씨앗이면 뒤 난수 순서가 같게).
@@ -467,6 +510,7 @@ export default {
 
     // [예매하기] 뒤: ① 이동 화면 → ② 불러오기 화면 → 대기 3초 이하면 날짜 화면, 아니면 대기 화면(설계서 ★★★ 5번)
     async function goIn() {
+      stopClock(); // ① 이동 화면이 띠까지 덮어요 → 서버 시계는 여기서 멈춰요(요청 안 나가게)
       const base = entryDurations(() => ctx.rng.next(), false); // 보통: ① 1~3초 · ② 0.5~2초
       const stallMs = chaos.on ? Math.max(0, Number(chaos.reactionDelay('entryStall')) || 0) : 0;
       // 12-07 밤 "없앴던 억까들 최대 0~0.5초로 조정해서 다시 넣어줘 · 터치 안 됨은 없도록, 대신 렉은 있게": 단추는 정각에 바로 열리고(눌러도 안 먹는 때 없음),
