@@ -644,6 +644,11 @@ function replayAct(a) {
   if (!b || !Number.isInteger(i) || i < 0 || i >= N || !Number.isFinite(Number(x))) return;
   if (op === 't') takeAt(b, i, Number(x));
   else if (op === 'r' && Number.isFinite(Number(y))) relAt(b, i, Number(x), Number(y));
+  else if (op === 'k' && b.first[i] < Number(x)) {
+    b.first[i] = Number(x); // 10%로 잡은 자리를 지켜 준 것(keepFlat)
+    logAct(['k', b.id, i, Number(x)]);
+    fullDirty[b.id] = true;
+  }
 }
 
 function countBetween(arr, a, z) {
@@ -710,6 +715,20 @@ function keepLucky(dateId, b, i, t) {
   luckyKeep.set(`${dateId}:${i}`, until);
   if (b.first[i] > t && b.first[i] < until) b.first[i] = until; // 아직 안 팔린 자리
   else if (b.first[i] <= t && b.rel[i] <= t && b.back[i] > t && b.back[i] < until) relAt(b, i, b.rel[i], until); // 풀려 있는 취소표
+  fullDirty[dateId] = true;
+}
+
+/** 누를 때 10%(grabFlat)로 잡은 자리를 [좌석선택완료]까지 지켜요(12-09 밤). 뒤에서 이미 팔린 자리(지도가 늦게 바뀐 칸)였으면
+ *  t 부터 지켜 주는 끝까지 비워 둬요(그 사람 대신 내가 — 안 사면 끝에 다시 팔려요). 아직 안 팔린 자리는 keepLucky 처럼 팔리는 때를 뒤로 미뤄요. */
+function keepFlat(dateId, b, i, t) {
+  const until = t + LUCKY_KEEP_MS;
+  if (soldNow(b, i, t)) relAt(b, i, t, until); // 적어 둬요('r')
+  else if (b.first[i] > t && b.first[i] < until) {
+    // 아직 안 팔린 자리: 팔리는 때를 지켜 주는 끝으로 미뤄요 — 새로고침 때 똑같이 되살리게 적어 둬요('k')
+    b.first[i] = until;
+    logAct(['k', b.id, i, until]);
+  } else if (b.first[i] <= t && b.rel[i] <= t && b.back[i] > t && b.back[i] < until) relAt(b, i, b.rel[i], until); // 풀려 있는 취소표
+  luckyKeep.set(`${dateId}:${i}`, until);
   fullDirty[dateId] = true;
 }
 
@@ -966,6 +985,21 @@ function winChance(i, dateId = null, t = null) {
 function judge(dateId, i, tapAt, lag, stage = 'tap') {
   const b = book[dateId];
   const decideAt = tapAt + lag;
+  // 12-09 밤 사용자 "그냥 좌석 누르면 10% 확률로 잡히도록 해줘"(실제로는 7.4%였어요 — 지도가 몇 초 늦게 바뀌어 연두 칸의 4분의 1이 뒤에서 이미 팔린 자리라
+  //   누르면 늘 이선좌였어요). → 연두로 보여서 누른 자리는 뒤에서 팔렸든 아니든 grabFlat%(10%)로 잡혀요. 잡히면 그 사람 대신 내가 — [좌석선택완료]까지(20초)
+  //   내 몫으로 비워 둬요(keepFlat). 못 잡으면 그 자리는 팔린 자리예요(이선좌). [좌석선택완료](stage 'grab')는 아래 보통 길(그사이 팔렸나만 봐요).
+  if (stage === 'tap' && Number.isFinite(P.grabFlat) && !doomedRaw(i)) {
+    if (luckyKeep.get(`${dateId}:${i}`) >= tapAt) return { ok: true, reason: 'ok', soldAt: nextSale(b, i, tapAt) }; // 이미 내 몫으로 지키는 자리
+    const p = Math.min(0.95, Math.max(0, P.grabFlat / 100));
+    if (grabRng.next() < p) {
+      keepFlat(dateId, b, i, tapAt);
+      return { ok: true, reason: 'ok', soldAt: nextSale(b, i, tapAt) };
+    }
+    if (soldNow(b, i, tapAt)) return { ok: false, reason: 'sold', soldAt: b.first[i] };
+    const at = tapAt + grabRng.next() * Math.max(lag, 1);
+    takeSeat(b, i, at);
+    return { ok: false, reason: 'taken', soldAt: at };
+  }
   if (soldNow(b, i, tapAt)) return { ok: false, reason: 'sold', soldAt: b.first[i] };
   const nxt = nextSale(b, i, tapAt);
   if (nxt <= decideAt) {
@@ -1422,6 +1456,8 @@ export const sim = {
     if (i < 0 || !b) return 1;
     if (heldIndex(dateId, seatId) >= 0) return 0;
     const lag = Math.max(0, Number(lagMs) || 0);
+    // 12-09 밤: 이선좌는 따로인 확률(grabFlat) — 연두로 보여서 누른 자리는 뒤에서 팔렸든 아니든 같은 확률(judge 와 같은 계산)
+    if (Number.isFinite(P.grabFlat) && !doomedRaw(i)) return luckyKeep.get(`${dateId}:${i}`) >= tapAt ? 0 : 1 - Math.min(0.95, Math.max(0, P.grabFlat / 100));
     if (soldNow(b, i, tapAt) || nextSale(b, i, tapAt) <= tapAt + lag || doomed(i, dateId, tapAt)) return 1;
     if (doomedRaw(i)) return 0; // 취소표 운이 붙은 떨어지는 판: 옮긴 구역에서 풀린 동안은 잡혀요
     const cg = P.cancel && P.cancel.grab != null && cancelFree.has(`${dateId}:${i}`) ? Number(P.cancel.grab) : null;

@@ -39,7 +39,13 @@ import { pingUrl } from './netprobe.js';
 
 const TIME_PATH = '/time';
 const SAMPLE_COUNT = 5;
-const REQ_TIMEOUT_MS = 2500; // 한 번 부를 때 이만큼 답이 없으면 끊어요
+// 12-09 밤: 2.5초 → 4.5초 — 순위 서버는 Worker 마다 처음 한 번 예매처 시각을 재느라 2~2.5초 걸려요(폰 통신이 느리면 그보다 길어서 다 끊겼어요)
+const REQ_TIMEOUT_MS = 4500; // 한 번 부를 때 이만큼 답이 없으면 끊어요
+// 12-09 밤: 최근에 맞춘 값을 다른 띠(다음 화면 · 반응속도 연습 다음 회차)도 같이 써요 — 회차마다 5번씩 새로 불러 한 묶음에 50번 넘게 나갔어요(순위 서버 하루 10만 번 한도).
+//   맞춘 값 = '예매처 시각 − 기기 시계(Date.now())'라 띠마다 따로 재지 않아도 돼요. 이 나이 안이면 다시 안 불러요.
+const SHARED_FRESH_MS = 2 * 60 * 1000;
+/** 마지막으로 맞춘 값(모듈 하나 — 같은 페이지의 모든 띠가 같이 써요): { dev(예매처 시각 − Date.now() 의 순위 서버 쪽 몫 = offB − syncSkew), off, err, at(Date.now()) } */
+let shared = null;
 const SYNC_EVERY_MS = 60 * 1000;
 const VIS_GAP_MS = 3000; // 화면이 다시 보여도 맞춘 지 이만큼 안 됐으면 또 부르지 않아요(탭을 빨리 넘길 때 요청 아끼기)
 const JUMP_MS = 1000; // 기기 시계와 벽시계가 이만큼 넘게 어긋나면 '튐'으로 봐요
@@ -426,6 +432,7 @@ export function mountServerClock(container, opts = {}) {
         off = best.off;
         err = (best.t1 - best.t0) / 2 + best.err;
         syncSkew = Date.now() - wall();
+        shared = { dev: offB - syncSkew, off, err, at: Date.now() }; // 다음 띠가 같이 써요(SHARED_FRESH_MS 안)
         hiddenSince = typeof document !== 'undefined' && document.hidden;
         stale = false;
         diffAt = -Infinity;
@@ -612,7 +619,22 @@ export function mountServerClock(container, opts = {}) {
   checkTop();
 
   if (!api || !fetchImpl) setState('off');
-  else {
+  else if (shared && Date.now() - shared.at >= 0 && Date.now() - shared.at < Math.min(SHARED_FRESH_MS, every)) {
+    // 방금(2분 안) 다른 띠가 맞춘 값이 있으면 그대로 써요 — 요청 0번. 다음 맞추기는 그 값이 맞춰진 때부터 every 뒤
+    syncSkew = Date.now() - wall();
+    offB = shared.dev + syncSkew;
+    off = shared.off;
+    err = shared.err;
+    lastSyncStart = wall() - (Date.now() - shared.at);
+    setState('ok');
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = 0;
+      if (!alive()) return;
+      if (typeof document !== 'undefined' && document.hidden) schedule();
+      else sync(true);
+    }, Math.max(1000, every - (Date.now() - shared.at)));
+  } else {
     setState('sync');
     sync(true);
   }
