@@ -11,18 +11,23 @@
 //   나가기: 그림 위 ←(실전과 같이 ctx.quit → 처음 화면) · 휴대폰 뒤로 가기(app.js SIDE 규칙) · 새로고침 = 처음 화면.
 // 10회 뒤 결과 화면 → POST /react/finish(폰 · 공개 주소만). PC 는 연습은 되지만 기록은 안 보내요('PC 기록은 남지 않아요').
 //   로컬 미리보기(?api= 없음)도 안 보내요. 서버 실패면 [다시 보내기].
+// 12-09 사용자 "반응속도 기록판도 이름 작성되게 해줘": 기록을 남긴 결과 화면의 '평균 상위 ○%' 줄 아래 '이름: ○○ [이름 바꾸기]' 한 줄(react-board.js renameBox —
+//   실전 결과 화면의 [이름 바꾸기]와 같은 모양 · 같은 말) · 기록판 내 줄 아래에도 [이름 바꾸기]. 이름은 localStorage 'tp-nick'(실전과 같은 열쇠), 없으면 서버 답 내 줄 이름.
+//   [저장] → POST /react/nick → 답으로 이름 · 기록판을 다시 그리고 'tp-nick' 에 답의 이름을 둬요. 로컬 미리보기 · PC(기록이 없으니)에선 단추가 없어요.
 //
 // 화면 길(app.js): 'react' 는 실전 흐름 밖 옆 화면이에요. 회차마다 ctx.go('react', { round, times }) 로 같은 화면을 새로 띄워요(ctx 신호가 회차마다 새로 —
 //   open.js 의 그림 · 시트 · 타이머가 깨끗이 정리돼요). app.js 가 들어올 때마다 새 판 상태(setupRun)를 만들고, 회차 화면은 공연 상세처럼 위 띠가 비어 있어요.
 //   data { view: 'board', board? } 면 기록판, { view: 'result', times } 면 결과, 아니면 연습 회차(data.round · data.times 가 없으면 1회차부터).
 // 시험 계약(data-test): 회차 화면은 open.js 와 같아요(book · wait-sheet · wait-book · wait-count · wait-close · agree · detail-back · reload …) + rx-round(칩) ·
 //   결과 rx-result · rx-avg · rx-best · rx-worst · rx-pct · rx-note · rx-resend · rx-again · rx-board · rx-home · rx-cell(data-i, data-ms) · (기록판은 react-board.js)
+//   이름 바꾸기(결과 화면 · 기록을 남긴 뒤만): rx-nick · rx-nick-name · rx-rename · rx-nick-input · rx-nick-save · rx-nick-cancel · rx-nick-hint · rx-nick-msg (기록판은 rboard-…)
 //   ?test=1 이면 window.__test.react = { times, phase('wait' | 'lit' | 'done' | 'end'), round(0부터), openedAt, shownAt, openAt, sent }
 
 import openScreen from './open.js';
 import { runEntryTransition } from './entry.js';
 import { isPhoneLike } from '../device.js';
-import { ROUNDS, summarize, fmtSec, secText, pctLine, sendReact, sendMode, fetchReactBoard, mountReactBoard, ensureReactCss } from '../react-board.js';
+import { ROUNDS, summarize, fmtSec, secText, pctLine, sendReact, sendMode, fetchReactBoard, mountReactBoard, ensureReactCss, sendReactNick, renameBox } from '../react-board.js';
+import { getNick } from '../board.js';
 
 export const TIMEOUT_MS = 3000; // 켜진 뒤 이 안에 안 누르면 그 회차 3.000초
 export const PRACTICE_OPEN_MS = 5000; // 회차마다 화면이 뜬 때부터 오픈까지(실전 모드는 10초 — show.js FIXED.openDelayMs)
@@ -42,6 +47,17 @@ const REFUSED = Object.freeze({
   limit: '오늘은 이 폰으로 기록을 더 남길 수 없어요(하루 200번까지).',
 });
 
+/** 이 화면이 폰인가(실전 [실전 모드 시작]과 같은 기준 — 로컬 시험 ?test=1 은 그래픽 칩만 건너뛰어요) */
+function phoneHere(ctx) {
+  const localTest = !!ctx.params.test && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  return isPhoneLike(navigator, { skipGpu: localTest });
+}
+
+/** 이름을 바꿀 수 있는 곳인가: 기록을 보낼 수 있는 곳(공개 주소 · 기록 켜짐) + 폰. 로컬 미리보기 · PC 는 기록이 없으니 단추를 안 보여 줘요. */
+function canRename(ctx) {
+  return sendMode() === 'ok' && phoneHere(ctx);
+}
+
 export default {
   mount(el, ctx, data) {
     ensureReactCss();
@@ -58,7 +74,8 @@ function boardView(el, ctx, data) {
   const wrap = h('div', { class: 'rx rx-boardview' });
   el.append(wrap);
   const first = data && data.board ? data.board : fetchReactBoard();
-  mountReactBoard(wrap, first, { onRefresh: () => fetchReactBoard() });
+  // 내 줄 아래 [이름 바꾸기](12-09) — 로컬 미리보기 · PC 는 없어요
+  mountReactBoard(wrap, first, { onRefresh: () => fetchReactBoard(), onNick: canRename(ctx) ? (v) => sendReactNick(v) : undefined });
   const again = h('button', { type: 'button', class: 'btn purple', 'data-test': 'rx-again' }, '반응속도 연습');
   const home = h('button', { type: 'button', class: 'btn sub', 'data-test': 'rx-home' }, '처음으로');
   wrap.append(h('div', { class: 'rx-acts' }, again, home));
@@ -194,9 +211,8 @@ function resultView(el, ctx, times) {
   let sending = false;
   async function send(box) {
     if (sending || (sent && sent.kind === 'saved')) return;
-    // PC 는 기록을 안 보내요(실전 [실전 모드 시작]과 같은 기준 — 로컬 시험 ?test=1 은 그래픽 칩만 건너뛰어요)
-    const localTest = !!ctx.params.test && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-    if (!isPhoneLike(navigator, { skipGpu: localTest })) {
+    // PC 는 기록을 안 보내요(실전 [실전 모드 시작]과 같은 기준)
+    if (!phoneHere(ctx)) {
       sent = { kind: 'skip', why: 'pc' };
       note(box, 'PC 기록은 남지 않아요.');
       return;
@@ -221,7 +237,25 @@ function resultView(el, ctx, times) {
     if (r.kind === 'saved') {
       lastBoard = r.board || null;
       const line = pctLine(r.pct, r.n);
-      box.replaceChildren(h('p', { class: 'rx-pct', 'data-test': 'rx-pct' }, line || '기록을 남겼어요.'));
+      // '평균 상위 ○%' 줄 아래 '이름: ○○ [이름 바꾸기]' — 이름은 'tp-nick', 없으면 서버 답 내 줄 이름(익명####), 없으면 '익명'
+      const meNick = r.board && r.board.me ? r.board.me.nick : '';
+      const nickBox = renameBox({
+        prefix: 'rx',
+        label: true,
+        nick: getNick() || meNick || '익명',
+        server: meNick,
+        onNick: (v) => sendReactNick(v),
+        onSaved(res, nick) {
+          if (!ctx.alive()) return;
+          // [기록판]이 바로 새 이름으로 보이게: 답의 기록판, 없으면 들고 있던 기록판의 내 줄만
+          if (res && res.board) lastBoard = res.board;
+          else if (lastBoard) {
+            for (const row of lastBoard.top) if (row.me) row.nick = nick;
+            if (lastBoard.me) lastBoard.me.nick = nick;
+          }
+        },
+      });
+      box.replaceChildren(h('p', { class: 'rx-pct', 'data-test': 'rx-pct' }, line || '기록을 남겼어요.'), nickBox.el);
       return;
     }
     if (r.kind === 'refused' && REFUSED[r.why]) {

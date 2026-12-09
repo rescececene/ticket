@@ -8,18 +8,29 @@
 //   GET {API}/react/board?device=<토큰> → 200 {n, devices, top:[줄 최대 50], me:줄|null}
 //   줄 = {rank, nick, avg_ms, best_ms, worst_ms, me:boolean, badge:'admin'|null}
 //        (폰마다 가장 좋은 평균 한 줄 · 평균 오름차순 · 같으면 먼저 낸 것)
+//   POST {API}/react/nick {device, nick}   (12-09 사용자 "반응속도 기록판도 이름 작성되게") — 이 폰의 반응속도 기록 이름을 바꿔요
+//     → 200 {saved:true, nick:<저장된 이름>, board:{n, devices, top:[줄], me:줄|null}}
+//        (비속어 · 빈 이름은 거절하지 않고 '익명####' 으로 저장하고 saved:true — 답의 nick 을 그대로 보여 주고 'tp-nick' 에도 그 값)
+//     → 200 {saved:false, why:'device'|'none'|'limit'}   (none = 이 폰 기록이 없음 · limit = 하루 20번 넘음)
 // 서버 주소 · 기기 토큰 · 이름은 실전 순위(js/board.js)와 같은 것을 써요(API · RECORD · 'tp-device' · 'tp-nick').
 // 로컬 미리보기(?api= 없음)는 아무 요청도 안 해요. 실패해도 예외를 던지지 않아요.
 //
+// 이름 바꾸기(renameBox): 실전 결과 화면의 [이름 바꾸기](js/board-view.js)와 같은 모양(bd-btn · bd-input — css/board.css) · 같은 말이에요.
+//   결과 화면(react.js)은 '이름: ○○ [이름 바꾸기]' 한 줄, 기록판(mountReactBoard opts.onNick)은 내 줄 아래 [이름 바꾸기] 단추예요.
+//   내 줄이 없으면(기록 없음) · onNick 이 없으면(로컬 미리보기 · PC) 단추가 없어요.
+//
 // 시험 계약(data-test): rboard · rboard-head · rboard-count · rboard-refresh · rboard-row(data-me="1|0", data-rank) ·
-//   rboard-pin · rboard-empty · rboard-loading · rboard-error · rboard-retry · rboard-off · rboard-badge
+//   rboard-pin · rboard-empty · rboard-loading · rboard-error · rboard-retry · rboard-off · rboard-badge ·
+//   이름 바꾸기(접두사 = rboard | rx): {접두사}-nick(칸) · {접두사}-nick-name(이름 글 — 결과 화면만) · {접두사}-rename(단추) ·
+//   {접두사}-nick-input · {접두사}-nick-save · {접두사}-nick-cancel · {접두사}-nick-hint(안내 · 오류) · {접두사}-nick-msg(바꾼 뒤 한 줄) · rboard-tools(내 줄 아래 단추 줄)
 
-import { API, RECORD, ensureDevice, getNick, myBadge } from './board.js';
+import { API, RECORD, ensureDevice, getNick, setNick, cleanNick, myBadge, NICK_MAX } from './board.js';
 
 export const ROUNDS = 10; // 한 묶음 = [예매하기] 10번
 export const TIME_MAX = 5000; // 서버가 받는 한 회차 최대(ms)
 const FINISH_TIMEOUT = 8000;
 const BOARD_TIMEOUT = 8000;
+const NICK_TIMEOUT = 8000;
 
 // ── 숫자 글자 ───────────────────────────────────────────────
 const n0 = (v) => Math.round(Number(v) || 0).toLocaleString('ko-KR');
@@ -172,6 +183,83 @@ export async function fetchReactBoard() {
   return r.status === 200 ? normBoard(r.data) : null;
 }
 
+// ── 이름 바꾸기(/react/nick) — 실전 순위 칸(board-view.js)과 같은 규칙 · 같은 말 ─────────────
+const NICK_OK = /^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9 _]+$/u; // 서버 · 실전과 같은 규칙(한글·영문·숫자·공백·_)
+export const NICK_HINT = '한글·영문·숫자 10자까지';
+/** 서버가 안 바꿔 준 이유별 한 줄(none · limit 은 입력칸을 닫고 보여 줘요) */
+export const NICK_WHY = Object.freeze({
+  none: '아직 기록이 없어요(10번을 끝내면 이름을 바꿀 수 있어요)',
+  limit: '오늘은 이름을 더 바꿀 수 없어요(하루 20번)',
+});
+/** device · 통신 실패 — 입력칸은 그대로 두고 안내 자리에 빨갛게 */
+export const NICK_FAIL = '이름을 못 바꿨어요. 잠시 뒤 다시 해 주세요.';
+
+/** 입력 글 다듬기(보내기 전): NFC · 빈칸 하나로 · 양끝 빈칸 제거 */
+export function tidyNick(v) {
+  let t = String(v == null ? '' : v);
+  try {
+    t = t.normalize('NFC');
+  } catch {
+    /* 그대로 */
+  }
+  return t.replace(/\s+/g, ' ').trim();
+}
+
+/** 입력 글 검사 → 오류 한 줄 | ''(괜찮음). 실전 [이름 바꾸기]와 같은 말이에요. */
+export function nickError(v) {
+  const raw = tidyNick(v);
+  if (!raw) return '이름을 입력해 주세요.';
+  if (Array.from(raw).length > NICK_MAX) return `${NICK_MAX}자까지 쓸 수 있어요.`;
+  if (!NICK_OK.test(raw)) return '한글·영문·숫자만 쓸 수 있어요.';
+  return '';
+}
+
+/** /react/nick 답 → { kind: 'saved', nick, board } | { kind: 'refused', why } | { kind: 'fail' } */
+export function nickReply(status, d) {
+  if (status !== 200 || !d || typeof d !== 'object' || Array.isArray(d)) return { kind: 'fail' };
+  if (d.saved === true) return { kind: 'saved', nick: cleanNick(d.nick) || '', board: normBoard(d.board) };
+  if (d.saved === false) return { kind: 'refused', why: textOf(d.why, 20) || 'device' };
+  return { kind: 'fail' };
+}
+
+/** 답(sendReactNick) → 화면에 쓸 것: { ok: true, nick, msg } | { ok: false, msg, keep }  (keep = 입력칸을 그대로 둘지)
+ *  raw = 보낸 이름. 서버가 바꿔 저장했으면(비속어 · 빈 이름 → '익명####') 실전과 같은 말로 알려 줘요. */
+export function nickOutcome(res, raw) {
+  const sent = tidyNick(raw);
+  if (res && res.kind === 'saved') {
+    const nick = res.nick || sent;
+    return { ok: true, nick, msg: nick !== sent ? `쓸 수 없는 이름이라 바꿔서 저장했어요. 지금 이름: ${nick}` : '이름을 바꿨어요.' };
+  }
+  if (res && res.kind === 'refused' && NICK_WHY[res.why]) return { ok: false, msg: NICK_WHY[res.why], keep: false };
+  return { ok: false, msg: NICK_FAIL, keep: true };
+}
+
+/** 이름 보내기 → nickReply 모양. 저장됐으면 답의 이름을 이 기기 'tp-nick' 에도 둬요(실전과 같은 열쇠 — 다음 실전 판 · 다음 반응 묶음도 이 이름).
+ *  (보낼 수 없는 곳이면 { kind: 'skip', why: sendMode() }) */
+export async function sendReactNick(nick) {
+  const mode = sendMode();
+  if (mode !== 'ok') return { kind: 'skip', why: mode };
+  const t = cleanNick(nick);
+  if (!t) return { kind: 'refused', why: 'bad' };
+  let device;
+  try {
+    device = ensureDevice();
+  } catch {
+    return { kind: 'fail' };
+  }
+  const r = await call('/react/nick', { device, nick: t }, NICK_TIMEOUT);
+  const out = nickReply(r.status, r.data);
+  if (out.kind === 'saved') {
+    if (!out.nick) out.nick = t;
+    try {
+      setNick(out.nick);
+    } catch {
+      /* 저장 못 해도 화면은 답의 이름으로 */
+    }
+  }
+  return out;
+}
+
 // ── 모양(css) — 이 기능 전용. 처음 쓸 때 한 번만 <style> 로 붙여요(파일을 따로 받지 않아서 늦게 붙지 않아요) ──
 const CSS = `
 .screen-react{gap:0;padding:0 0 calc(var(--sp-8,32px) + env(safe-area-inset-bottom));background:#fff}
@@ -232,6 +320,15 @@ const CSS = `
 .screen-react .rb-pin-cap{padding:10px 12px 4px;border-top:6px solid #f3f3f5;color:#7a7a80;font-size:13px;font-weight:600}
 .screen-react .rb-state{display:flex;flex-direction:column;align-items:center;gap:10px;padding:30px 16px;color:#55555b;font-size:15px;line-height:22px;text-align:center}
 .screen-react .rb-unit{margin-top:8px;color:#8a8d94;font-size:13px;text-align:right}
+.screen-react .rb-nick{--bd-ink:#111;--bd-ink-2:#4f535e;--bd-ink-3:#8a8d94;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 10px;min-width:0;text-align:left}
+.screen-react .rb-nick.has-label{justify-content:space-between;margin-top:10px;padding:0 2px}
+.screen-react .rb-nick.is-edit{display:block}
+.screen-react .rb-nick-cur{min-width:0;color:#55555b;font-size:15px;line-height:22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.screen-react .rb-nick-cur b{color:#111;font-weight:700}
+.screen-react .rb-rename{flex:none}
+.screen-react .rb-msg{flex:1 1 100%;margin:0;color:#55555b;font-size:14px;line-height:20px;text-align:left;white-space:normal}
+.screen-react .rb-nick.is-edit .rb-msg{margin-top:8px}
+.screen-react .rb-table tr.rb-tools td{height:auto;padding:0 10px 12px;border-top:0;text-align:right;white-space:normal}
 `;
 
 /** 이 기능의 모양을 한 번만 붙여요. */
@@ -261,8 +358,187 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 
+/** [이름 바꾸기] 한 벌 — 결과 화면 · 기록판 공통. 실전 순위 칸(board-view.js)과 같은 모양(bd-btn · bd-input) · 같은 말이에요.
+ *  opts.prefix  data-test 접두사 'rx'(결과 화면) | 'rboard'(기록판)
+ *  opts.label   true 면 단추 앞에 '이름: ○○'(결과 화면)
+ *  opts.nick    지금 보이는 이름(입력칸의 처음 값)  ·  opts.server  서버에 적힌 이름(같은 이름이면 보내지 않아요 · 없으면 nick)
+ *  opts.onNick(이름) => Promise<sendReactNick 답>   [저장]
+ *  opts.onSaved(답, 이름)   저장된 뒤(화면이 이름 · 기록판 줄을 답으로 다시 그려요)
+ *  → { el, set({ nick, server }), close() } */
+export function renameBox(opts = {}) {
+  ensureReactCss();
+  const p = opts.prefix || 'rx';
+  const st = { nick: textOf(opts.nick, 20), server: textOf(opts.server, 20), edit: null, msg: '' };
+  const box = h('div', { class: `rb-nick${opts.label ? ' has-label' : ''}`, 'data-test': `${p}-nick` });
+  const hintId = `${p}-nick-hint`;
+
+  function editor(e) {
+    const input = h('input', {
+      class: 'bd-input',
+      type: 'text',
+      'data-test': `${p}-nick-input`,
+      maxlength: String(NICK_MAX),
+      autocomplete: 'off',
+      autocapitalize: 'off',
+      autocorrect: 'off',
+      spellcheck: 'false',
+      enterkeyhint: 'done',
+      'aria-label': '기록판에 보일 이름',
+      'aria-describedby': hintId,
+      placeholder: '이름',
+      disabled: e.busy,
+    });
+    input.value = e.value;
+    const hint = h('span', { class: `bd-hint${e.err ? ' is-err' : ''}`, id: hintId, 'data-test': `${p}-nick-hint`, 'aria-live': 'polite' }, e.err || NICK_HINT);
+    input.addEventListener('input', () => {
+      e.value = input.value;
+      if (e.err) {
+        e.err = '';
+        hint.textContent = NICK_HINT;
+        hint.classList.remove('is-err');
+      }
+    });
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.isComposing && ev.keyCode !== 229) {
+        ev.preventDefault();
+        save();
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        cancel();
+      }
+    });
+    return h(
+      'div',
+      { class: 'bd-edit' },
+      input,
+      h(
+        'div',
+        { class: 'bd-edit-foot' },
+        hint,
+        h(
+          'span',
+          { class: 'bd-edit-btns' },
+          h('button', { type: 'button', class: 'bd-btn', 'data-test': `${p}-nick-cancel`, onclick: cancel, disabled: e.busy }, '취소'),
+          h('button', { type: 'button', class: 'bd-btn is-dark', 'data-test': `${p}-nick-save`, onclick: save, disabled: e.busy }, e.busy ? '저장 중' : '저장'),
+        ),
+      ),
+    );
+  }
+
+  function draw(focus = null) {
+    const e = st.edit;
+    box.classList.toggle('is-edit', !!e);
+    const kids = [];
+    if (e) kids.push(editor(e));
+    else {
+      if (opts.label) kids.push(h('span', { class: 'rb-nick-cur' }, '이름: ', h('b', { 'data-test': `${p}-nick-name` }, st.nick || '익명')));
+      kids.push(h('button', { type: 'button', class: 'bd-btn rb-rename', 'data-test': `${p}-rename`, onclick: start }, '이름 바꾸기'));
+    }
+    if (st.msg) kids.push(h('p', { class: 'rb-msg', 'data-test': `${p}-nick-msg`, role: 'status' }, st.msg));
+    box.replaceChildren(...kids);
+    if (e && !e.busy && (focus === 'input' || focus === 'input-keep')) {
+      const inp = box.querySelector('input');
+      if (inp) {
+        inp.focus({ preventScroll: true });
+        if (focus === 'input') {
+          try {
+            inp.select();
+          } catch {
+            /* 괜찮아요 */
+          }
+        }
+      }
+    } else if (focus === 'rename') {
+      const b = box.querySelector(`[data-test="${p}-rename"]`);
+      if (b) b.focus({ preventScroll: true });
+    }
+  }
+
+  function start() {
+    if (typeof opts.onNick !== 'function') return;
+    st.edit = { value: st.nick || '', err: '', busy: false };
+    st.msg = '';
+    draw('input');
+  }
+
+  function cancel() {
+    if (!st.edit || st.edit.busy) return;
+    st.edit = null;
+    draw('rename');
+  }
+
+  async function save() {
+    const e = st.edit;
+    if (!e || e.busy) return;
+    const raw = tidyNick(e.value);
+    const err = nickError(raw);
+    if (err) {
+      e.err = err;
+      draw('input-keep');
+      return;
+    }
+    if (raw === (st.server || st.nick)) {
+      // 서버에 적힌 이름 그대로면 보낼 게 없어요(실전과 같아요)
+      st.edit = null;
+      draw('rename');
+      return;
+    }
+    e.value = raw;
+    e.busy = true;
+    draw();
+    let res;
+    try {
+      res = await opts.onNick(raw);
+    } catch {
+      res = null;
+    }
+    if (st.edit !== e) return; // 그사이 닫혔어요(기록판을 새로 불러오는 등)
+    const out = nickOutcome(res, raw);
+    if (!out.ok) {
+      if (out.keep) {
+        e.busy = false;
+        e.err = out.msg;
+        draw('input-keep');
+        return;
+      }
+      st.edit = null;
+      st.msg = out.msg;
+      draw('rename');
+      return;
+    }
+    st.nick = out.nick;
+    st.server = out.nick;
+    st.edit = null;
+    st.msg = out.msg;
+    if (typeof opts.onSaved === 'function') {
+      try {
+        opts.onSaved(res, out.nick);
+      } catch {
+        /* 화면 쪽 문제는 여기서 막아요 */
+      }
+    }
+    draw('rename');
+  }
+
+  draw();
+  return {
+    el: box,
+    set(v) {
+      const o = v && typeof v === 'object' ? v : { nick: v };
+      if ('nick' in o) st.nick = textOf(o.nick, 20);
+      if ('server' in o) st.server = textOf(o.server, 20);
+      if (!st.edit) draw();
+    },
+    close() {
+      st.edit = null;
+      draw();
+    },
+  };
+}
+
 /** 기록판을 el 안에 그려요. data = normBoard 모양 | Promise | null.
  *  opts.onRefresh: () => Promise<normBoard | null>   [새로고침] · [다시 시도] (자동으로 다시 부르지 않아요 — 손으로만)
+ *  opts.onNick: (이름) => Promise<sendReactNick 답>   있으면 내 줄(me) 아래에 [이름 바꾸기](없으면 · 내 줄이 없으면 단추 없음)
  *  → { el, update(data) } */
 export function mountReactBoard(el, data, opts = {}) {
   ensureReactCss();
@@ -270,7 +546,27 @@ export function mountReactBoard(el, data, opts = {}) {
   el.append(root);
   let token = 0;
   let busy = false;
+  let cur = null; // 지금 그려진 기록판(ready 일 때)
   const local = !API;
+  const nickBox =
+    !local && typeof opts.onNick === 'function'
+      ? renameBox({
+          prefix: 'rboard',
+          onNick: opts.onNick,
+          onSaved(res, nick) {
+            // 답에 기록판이 있으면 그걸로 다시 그리고, 없으면 내 줄 이름만 바꿔요
+            if (res && res.board) {
+              set(res.board);
+              return;
+            }
+            if (cur) {
+              for (const r of cur.top) if (r.me) r.nick = nick;
+              if (cur.me) cur.me.nick = nick;
+              draw('ready', cur);
+            }
+          },
+        })
+      : null;
 
   const refreshBtn = () =>
     local || typeof opts.onRefresh !== 'function'
@@ -305,17 +601,32 @@ export function mountReactBoard(el, data, opts = {}) {
     );
   }
 
-  function table(rows, adminMe) {
+  // 내 줄 바로 아래 [이름 바꾸기] 줄(같은 연보라 바탕 — 실전 기록판처럼 내 줄 둘째 줄 오른쪽). 한 기록판에 한 번만 붙여요.
+  function toolsRow() {
+    return h('tr', { class: 'is-me rb-tools', 'data-test': 'rboard-tools' }, h('td', { colspan: '5' }, nickBox.el));
+  }
+
+  function table(rows, adminMe, tools) {
+    const body = [];
+    for (const r of rows) {
+      body.push(rowEl(r, adminMe));
+      if (tools && r.me && nickBox && !tools.done) {
+        tools.done = true;
+        body.push(toolsRow());
+      }
+    }
     return h(
       'table',
       { class: 'rb-table' },
       h('colgroup', null, h('col', { class: 'c-rank' }), h('col'), h('col', { class: 'c-num' }), h('col', { class: 'c-num' }), h('col', { class: 'c-num' })),
       h('thead', null, h('tr', null, h('th', { class: 't-rank', scope: 'col' }, '순위'), h('th', { class: 't-name', scope: 'col' }, '이름'), h('th', { scope: 'col' }, '평균'), h('th', { scope: 'col' }, '최고'), h('th', { scope: 'col' }, '최저'))),
-      h('tbody', null, rows.map((r) => rowEl(r, adminMe))),
+      h('tbody', null, body),
     );
   }
 
   function draw(phase, d) {
+    cur = phase === 'ready' ? d : null;
+    if (nickBox && cur && cur.me) nickBox.set({ nick: getNick() || cur.me.nick, server: cur.me.nick });
     const kids = [head(phase === 'ready' ? d : null)];
     if (local) {
       kids.push(h('div', { class: 'rb-card' }, h('div', { class: 'rb-state', 'data-test': 'rboard-off' }, '로컬 미리보기에서는 기록판을 볼 수 없어요.')));
@@ -337,11 +648,12 @@ export function mountReactBoard(el, data, opts = {}) {
     } else {
       const adminMe = myBadge() === 'admin';
       const card = h('div', { class: 'rb-card' });
-      if (d.top.length) card.append(table(d.top, adminMe));
+      const tools = { done: false }; // [이름 바꾸기] 줄은 내 줄(목록 안 · 아래 '내 기록') 중 하나에만
+      if (d.top.length) card.append(table(d.top, adminMe, tools));
       else card.append(h('div', { class: 'rb-state', 'data-test': 'rboard-empty' }, '아직 기록이 없어요. 첫 기록을 남겨 보세요.'));
       // 내 줄이 목록(최대 50줄)에 없으면 아래에 '내 기록'으로 붙여요
       if (d.me && !d.top.some((r) => r.me)) {
-        card.append(h('div', { 'data-test': 'rboard-pin' }, h('p', { class: 'rb-pin-cap' }, '내 기록'), table([d.me], adminMe)));
+        card.append(h('div', { 'data-test': 'rboard-pin' }, h('p', { class: 'rb-pin-cap' }, '내 기록'), table([d.me], adminMe, tools)));
       }
       kids.push(card, h('p', { class: 'rb-unit' }, '단위: 초 · 최고 = 가장 빠른 한 번 · 최저 = 가장 느린 한 번'));
     }
@@ -350,6 +662,7 @@ export function mountReactBoard(el, data, opts = {}) {
 
   function set(next) {
     const my = ++token;
+    if (nickBox) nickBox.close(); // 새로 그리면 입력칸은 닫아요(바꾼 뒤 한 줄은 남아요)
     if (local) {
       draw('off', null);
       return;
