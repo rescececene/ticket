@@ -29,6 +29,7 @@ import { medalOf, TROPHY_SVG } from './board-view.js';
 
 export const ROUNDS = 10; // 한 묶음 = [예매하기] 10번
 export const TIME_MAX = 5000; // 서버가 받는 한 회차 최대(ms)
+const START_TIMEOUT = 5000; // 입장권 받기(12-10) — 이 안에 못 받으면 연습은 하되 기록은 안 남아요
 const FINISH_TIMEOUT = 8000;
 const BOARD_TIMEOUT = 8000;
 const NICK_TIMEOUT = 8000;
@@ -148,20 +149,41 @@ async function call(path, body, timeout) {
   }
 }
 
-/** 10번 기록 보내기 → { kind: 'saved', avg, best, worst, n, pct, board } | { kind: 'refused', why } | { kind: 'fail' }
- *  (보낼 수 없는 곳이면 { kind: 'skip', why: sendMode() }) */
-export async function sendReact(times) {
+/** 12-10 긴급 — 묶음을 시작할 때 서버에서 입장권을 받아요(POST /react/start). 서버는 이 입장권을 준 때부터 기록을 낼 때까지 걸린 시간이
+ *  10번을 실제로 하는 가장 짧은 시간보다 짧으면 기록을 안 남겨요(게임 없이 숫자만 보내는 것 막기). 그래서 1회차 화면은 이 답을 받은 뒤에 띄워요.
+ *  → { kind: 'ok', tok } | { kind: 'refused', why } | { kind: 'fail' }  (보낼 수 없는 곳이면 { kind: 'skip', why: sendMode() }) */
+export async function startReact() {
   const mode = sendMode();
   if (mode !== 'ok') return { kind: 'skip', why: mode };
-  const clean = cleanTimes(times);
-  if (!clean) return { kind: 'refused', why: 'bad' };
   let device;
   try {
     device = ensureDevice();
   } catch {
     return { kind: 'fail' };
   }
-  const r = await call('/react/finish', { device, nick: getNick() || '', times: clean }, FINISH_TIMEOUT);
+  const r = await call('/react/start', { device }, START_TIMEOUT);
+  const d = r.data;
+  if (r.status !== 200 || !d) return { kind: 'fail' };
+  if (d.ok === true && typeof d.tok === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(d.tok)) return { kind: 'ok', tok: d.tok };
+  if (d.ok === false) return { kind: 'refused', why: textOf(d.why, 20) || 'bad' };
+  return { kind: 'fail' };
+}
+
+/** 10번 기록 보내기(tok = startReact 가 받은 입장권) → { kind: 'saved', avg, best, worst, n, pct, board } | { kind: 'refused', why } | { kind: 'fail' }
+ *  (보낼 수 없는 곳이면 { kind: 'skip', why: sendMode() } · 입장권이 없으면 { kind: 'skip', why: 'notok' }) */
+export async function sendReact(times, tok) {
+  const mode = sendMode();
+  if (mode !== 'ok') return { kind: 'skip', why: mode };
+  const clean = cleanTimes(times);
+  if (!clean) return { kind: 'refused', why: 'bad' };
+  if (typeof tok !== 'string' || !tok) return { kind: 'skip', why: 'notok' };
+  let device;
+  try {
+    device = ensureDevice();
+  } catch {
+    return { kind: 'fail' };
+  }
+  const r = await call('/react/finish', { device, nick: getNick() || '', times: clean, tok }, FINISH_TIMEOUT);
   const d = r.data;
   if (r.status !== 200 || !d) return { kind: 'fail' };
   if (d.saved === true) {

@@ -26,7 +26,7 @@
 import openScreen from './open.js';
 import { runEntryTransition } from './entry.js';
 import { isPhoneLike } from '../device.js';
-import { ROUNDS, summarize, fmtSec, secText, pctLine, sendReact, sendMode, fetchReactBoard, mountReactBoard, ensureReactCss, sendReactNick, renameBox } from '../react-board.js';
+import { ROUNDS, summarize, fmtSec, secText, pctLine, sendReact, startReact, sendMode, fetchReactBoard, mountReactBoard, ensureReactCss, sendReactNick, renameBox } from '../react-board.js';
 import { getNick } from '../board.js';
 
 export const TIMEOUT_MS = 3000; // 켜진 뒤 이 안에 안 누르면 그 회차 3.000초
@@ -45,7 +45,16 @@ export function clampRound(ms) {
 const REFUSED = Object.freeze({
   pc: 'PC 기록은 남지 않아요.',
   limit: '오늘은 이 폰으로 기록을 더 남길 수 없어요(하루 200번까지).',
+  // 12-10 긴급 — 게임 없이 숫자만 보내는 것 막기(서버가 입장권 · 걸린 시간 · 기록 모양을 봐요)
+  old: '사이트가 새로 바뀌었어요. 새로고침한 뒤 다시 해 주세요.',
+  fast: '정상 게임 시간보다 빨리 끝난 기록이라 남기지 않았어요.',
+  odd: '사람 손으로 나오기 어려운 기록이라 남기지 않았어요.',
+  done: '이미 남긴 기록이에요.',
+  expired: '시작한 지 30분이 넘어서 기록을 남기지 못했어요.',
+  nosid: '기록 확인에 실패했어요. 처음부터 다시 해 주세요.',
+  device: '기록 확인에 실패했어요. 처음부터 다시 해 주세요.',
 });
+const NO_TICKET = '서버와 연결이 안 돼서 이번 기록은 남기지 못했어요.';
 
 /** 이 화면이 폰인가(실전 [실전 모드 시작]과 같은 기준 — 로컬 시험 ?test=1 은 그래픽 칩만 건너뛰어요) */
 function phoneHere(ctx) {
@@ -62,11 +71,38 @@ export default {
   mount(el, ctx, data) {
     ensureReactCss();
     if (data && data.view === 'board') boardView(el, ctx, data);
-    else if (data && data.view === 'result' && Array.isArray(data.times) && data.times.length === ROUNDS) resultView(el, ctx, data.times);
+    else if (data && data.view === 'result' && Array.isArray(data.times) && data.times.length === ROUNDS) resultView(el, ctx, data.times, data.tok);
+    else if (needTicket(ctx, data)) ticketStep(el, ctx);
     else practiceRound(el, ctx, data);
   },
   unmount() {},
 };
+
+/** 1회차 앞에서 입장권을 받아야 하나(12-10 긴급): 기록을 보낼 수 있는 곳(공개 주소 · 폰)이고 아직 안 받아 봤을 때(data.tok 이 아예 없음).
+ *  받아 봤으면 data.tok 은 글자(입장권) 또는 null(못 받음)이에요. */
+function needTicket(ctx, data) {
+  const round = data && Number.isInteger(data.round) ? data.round : 0;
+  if (round !== 0 || (data && data.tok !== undefined)) return false;
+  return sendMode() === 'ok' && phoneHere(ctx);
+}
+
+/** 12-10 긴급: 1회차 앞 — 서버에서 입장권을 받은 뒤에 1회차 화면을 띄워요(react-board.js startReact).
+ *  서버가 '입장권을 준 때 ~ 기록을 받은 때'로 걸린 시간을 재서, 답을 받기 전에 1회차를 시작하면 통신이 느린 폰의 진짜 기록이 '너무 빠름'으로 버려질 수 있어요.
+ *  못 받으면(통신 실패 · 5초) 연습은 그대로 하고 결과 화면에 '이번 기록은 남기지 못했어요'. */
+function ticketStep(el, ctx) {
+  ctx.expose('react', { times: [], phase: 'ticket', round: 0, openedAt: null, sent: null });
+  const cover = typeof ctx.loading === 'function' ? ctx.loading('') : null;
+  const done = (r) => {
+    try {
+      if (cover) cover.close();
+    } catch {
+      /* 덮개 닫기에 실패해도 그대로 */
+    }
+    if (!ctx.alive()) return;
+    ctx.go('react', { round: 0, tok: r && r.kind === 'ok' ? r.tok : null });
+  };
+  startReact().then(done, () => done(null));
+}
 
 /** 아래 단추 줄: [반응속도 연습] · [처음으로] (기록판 화면) */
 function boardView(el, ctx, data) {
@@ -89,6 +125,7 @@ function practiceRound(el, ctx, data) {
   const round = data && Number.isInteger(data.round) && data.round >= 0 && data.round < ROUNDS ? data.round : 0;
   const times = new Array(ROUNDS).fill(null);
   if (data && Array.isArray(data.times)) data.times.forEach((v, i) => (times[i] = i < round && Number.isFinite(v) ? v : null));
+  const tok = data && typeof data.tok === 'string' && data.tok ? data.tok : null; // 이 묶음의 입장권(12-10) — 회차마다 넘기고 결과 화면이 서버에 내요
   const shownAt = clock.now();
   const openAt = shownAt + PRACTICE_OPEN_MS; // 이 회차 오픈 시각(open.js 가 세션 오픈 시각으로 써요)
   let openedAt = null; // 단추가 켜진 때(open.js 가 알려 줘요)
@@ -156,13 +193,13 @@ function practiceRound(el, ctx, data) {
     // 실전에선 여기서 ① 이동 화면으로 가요 — 그 모양을 잠깐만 보여 주고 넘어가요(속도는 10번 뒤에)
     const shown = ms < TIMEOUT_MS ? await runEntryTransition(el, { aMs: Math.round(ctx.rng.range(ENTRY_MIN_MS, ENTRY_MAX_MS)), bMs: 0, keep: false, signal: ctx.signal }) : true;
     if (!shown || !ctx.alive()) return;
-    if (next >= ROUNDS) ctx.go('react', { view: 'result', times: times.slice() });
-    else ctx.go('react', { round: next, times: times.slice() });
+    if (next >= ROUNDS) ctx.go('react', { view: 'result', times: times.slice(), tok });
+    else ctx.go('react', { round: next, times: times.slice(), tok });
   }
 }
 
 /** 10회 뒤 결과: 평균 · 최고 · 최저 · 상위 % · 10회 칸 · [다시 하기] [기록판] [처음으로] */
-function resultView(el, ctx, times) {
+function resultView(el, ctx, times, tok) {
   const { h } = ctx;
   let sent = null; // 서버 답
   let lastBoard = null;
@@ -223,11 +260,17 @@ function resultView(el, ctx, times) {
       note(box, mode === 'local' ? '로컬 미리보기라 기록을 안 보냈어요.' : '시험용 주소라 기록을 안 보냈어요.');
       return;
     }
+    // 12-10 긴급: 시작할 때 입장권을 못 받았으면(통신 실패) 서버가 기록을 안 받아요 → 보내지 않고 알려요
+    if (typeof tok !== 'string' || !tok) {
+      sent = { kind: 'skip', why: 'notok' };
+      note(box, NO_TICKET);
+      return;
+    }
     sending = true;
     note(box, '기록을 보내고 있어요…');
     let r;
     try {
-      r = await sendReact(times);
+      r = await sendReact(times, tok);
     } catch {
       r = { kind: 'fail' };
     }
