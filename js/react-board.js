@@ -304,14 +304,14 @@ const CSS = `
 .screen-react .rb-refresh{flex:none;min-height:40px}
 .screen-react .rb-card{margin-top:14px;border:1px solid var(--line,#ebebeb);border-radius:14px;overflow:hidden}
 .screen-react .rb-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:15px;font-variant-numeric:tabular-nums}
-.screen-react .rb-table col.c-rank{width:2.6em}
-.screen-react .rb-table col.c-num{width:60px}
-.screen-react .rb-table th{height:38px;padding:0 4px;background:#fafafb;color:#7a7a80;font-size:13px;font-weight:600;text-align:right;white-space:nowrap}
+.screen-react .rb-table col.c-rank{width:13%}
+.screen-react .rb-table col.c-num{width:18.5%}
+.screen-react .rb-table th{height:38px;padding:0 2px;background:#fafafb;color:#7a7a80;font-size:13px;font-weight:600;text-align:center;white-space:nowrap}
 .screen-react .rb-table th.t-rank{text-align:center}
-.screen-react .rb-table th.t-name{text-align:left;padding-left:2px}
-.screen-react .rb-table td{height:48px;padding:0 4px;border-top:1px solid var(--line,#ebebeb);color:#222;font-size:15px;text-align:right;white-space:nowrap}
+.screen-react .rb-table th.t-name{text-align:left;padding-left:6px}
+.screen-react .rb-table td{height:48px;padding:0 2px;border-top:1px solid var(--line,#ebebeb);color:#4f535e;font-size:15px;text-align:center;white-space:nowrap}
 .screen-react .rb-table td.t-rank{color:#8a8d94;font-weight:700;text-align:center}
-.screen-react .rb-table td.t-name{padding-left:2px;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.screen-react .rb-table td.t-name{padding-left:6px;color:#222;text-align:left;overflow:hidden;text-overflow:ellipsis}
 .screen-react .rb-table td.t-avg{color:#111;font-weight:800}
 .screen-react .rb-table tr[data-rank="1"] td.t-rank,.screen-react .rb-table tr[data-rank="2"] td.t-rank,.screen-react .rb-table tr[data-rank="3"] td.t-rank{color:#111;font-weight:800}
 .screen-react .rb-table tr.is-me td{background:#f6f0fe}
@@ -336,7 +336,7 @@ const CSS = `
 .screen-react .rb-badge{display:inline-block;margin-left:5px;padding:0 5px;border-radius:4px;background:#ffd43b;color:#3d2c00;font-size:11px;font-weight:800;line-height:17px;vertical-align:1px}
 .screen-react .rb-pin-cap{padding:10px 12px 4px;border-top:6px solid #f3f3f5;color:#7a7a80;font-size:13px;font-weight:600}
 .screen-react .rb-state{display:flex;flex-direction:column;align-items:center;gap:10px;padding:30px 16px;color:#55555b;font-size:15px;line-height:22px;text-align:center}
-.screen-react .rb-unit{margin-top:8px;color:#8a8d94;font-size:13px;text-align:right}
+.screen-react .rb-unit{margin-top:8px;color:#8a8d94;font-size:13px;text-align:right;word-break:keep-all;text-wrap:balance}
 .screen-react .rb-nick{--bd-ink:#111;--bd-ink-2:#4f535e;--bd-ink-3:#8a8d94;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 10px;min-width:0;text-align:left}
 .screen-react .rb-nick.has-label{justify-content:space-between;margin-top:10px;padding:0 2px}
 .screen-react .rb-nick.is-edit{display:block}
