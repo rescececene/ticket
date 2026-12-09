@@ -121,6 +121,26 @@ function nickText(v) {
 /** 표시: 'admin' 만, 나머지는 null */
 const badgeOf = (v) => (v === 'admin' ? 'admin' : null);
 
+// 12-09 사용자 "1~3등은 금은동 표시랑 이름 옆에 트로피 하나 · 배경도 금은동" — 반응속도 기록판(react-board.js)과 같은 모양
+export const MEDAL = Object.freeze({ 1: 'gold', 2: 'silver', 3: 'bronze' });
+/** 등수 → 'gold' | 'silver' | 'bronze' | null */
+export const medalOf = (rank) => (Number.isInteger(rank) ? MEDAL[rank] || null : null);
+/** 트로피(색은 CSS color — 금 · 은 · 동). 글자가 없는 그림이라 읽어 주기에서 빼요. */
+export const TROPHY_SVG =
+  '<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">' +
+  '<path d="M7 5H4.8A1.8 1.8 0 0 0 3 6.8C3 9.4 4.9 11.3 7.6 11.6M17 5h2.2A1.8 1.8 0 0 1 21 6.8c0 2.6-1.9 4.5-4.6 4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>' +
+  '<path d="M6.5 2.5h11V8a5.5 5.5 0 0 1-11 0z" fill="currentColor"/>' +
+  '<rect x="10.8" y="13" width="2.4" height="4" fill="currentColor"/>' +
+  '<rect x="7.5" y="16.6" width="9" height="2.4" rx="1" fill="currentColor"/>' +
+  '<rect x="6" y="19.4" width="12" height="2.6" rx="1.1" fill="currentColor"/>' +
+  '<path d="M9.2 4.6v3.1a3 3 0 0 0 1.5 2.6" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.3" stroke-linecap="round"/>' +
+  '</svg>';
+function trophyEl(cls, testId) {
+  const el = h('span', { class: cls, 'data-test': testId, 'aria-hidden': 'true' });
+  el.innerHTML = TROPHY_SVG;
+  return el;
+}
+
 /** 이 기기가 주인 폰인가(board.js 가 붙이기에 성공하면 localStorage 'tp-badge' = 'admin'). 못 읽으면 false. */
 function localAdmin() {
   try {
@@ -323,8 +343,9 @@ export function mountBoard(el, data, opts = {}) {
 
   function rowEl(r) {
     const editing = r.me && st.edit && renameHere();
+    const medal = r.bare ? null : medalOf(r.rank); // 1~3등 금 · 은 · 동(12-09)
     const li = h('li', {
-      class: `bd-row${r.me ? ' is-me' : ''}${editing ? ' is-edit' : ''}${r.ms == null ? ' no-time' : ''}${r.bare ? ' is-bare' : ''}`,
+      class: `bd-row${r.me ? ' is-me' : ''}${editing ? ' is-edit' : ''}${r.ms == null ? ' no-time' : ''}${r.bare ? ' is-bare' : ''}${medal ? ` is-medal is-${medal}` : ''}`,
       'data-test': 'board-row',
       'data-me': r.me ? '1' : '0',
       'data-rank': r.rank != null ? String(r.rank) : '',
@@ -337,7 +358,8 @@ export function mountBoard(el, data, opts = {}) {
     }
     // 주인 폰 표시: 이름 바로 오른쪽 노란 'admin'(이름이 길면 이름만 … 으로 줄고 표시는 그대로 보여요)
     const badge = r.badge === 'admin' || (r.me && meAdmin()) ? h('span', { class: 'bd-badge', 'data-test': 'board-badge' }, 'admin') : null;
-    li.append(h('span', { class: 'bd-name' }, h('span', { class: 'bd-nick' }, r.nick || '익명'), badge));
+    // 1~3등은 이름 바로 오른쪽에 트로피(금 · 은 · 동) — admin 표시보다 앞
+    li.append(h('span', { class: 'bd-name' }, h('span', { class: 'bd-nick' }, r.nick || '익명'), medal ? trophyEl('bd-trophy', 'board-trophy') : null, badge));
     // '나' 표시는 등수 아래에 둬요(이름 칸을 좁히지 않게)
     if (r.me && !r.bare) li.append(h('span', { class: 'bd-me' }, '나'));
     if (r.ms != null) li.append(timeEl('bd-time', r.ms, r.total));

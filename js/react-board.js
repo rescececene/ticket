@@ -25,6 +25,7 @@
 //   {접두사}-nick-input · {접두사}-nick-save · {접두사}-nick-cancel · {접두사}-nick-hint(안내 · 오류) · {접두사}-nick-msg(바꾼 뒤 한 줄) · rboard-tools(내 줄 아래 단추 줄)
 
 import { API, RECORD, ensureDevice, getNick, setNick, cleanNick, myBadge, NICK_MAX } from './board.js';
+import { medalOf, TROPHY_SVG } from './board-view.js';
 
 export const ROUNDS = 10; // 한 묶음 = [예매하기] 10번
 export const TIME_MAX = 5000; // 서버가 받는 한 회차 최대(ms)
@@ -302,10 +303,10 @@ const CSS = `
 .screen-react .rb-sub{margin-top:2px;color:#636366;font-size:14px;line-height:21px}
 .screen-react .rb-refresh{flex:none;min-height:40px}
 .screen-react .rb-card{margin-top:14px;border:1px solid var(--line,#ebebeb);border-radius:14px;overflow:hidden}
-.screen-react .rb-table{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
-.screen-react .rb-table col.c-rank{width:38px}
+.screen-react .rb-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:15px;font-variant-numeric:tabular-nums}
+.screen-react .rb-table col.c-rank{width:2.6em}
 .screen-react .rb-table col.c-num{width:60px}
-.screen-react .rb-table th{height:38px;padding:0 4px;background:#fafafb;color:#7a7a80;font-size:13px;font-weight:600;text-align:right}
+.screen-react .rb-table th{height:38px;padding:0 4px;background:#fafafb;color:#7a7a80;font-size:13px;font-weight:600;text-align:right;white-space:nowrap}
 .screen-react .rb-table th.t-rank{text-align:center}
 .screen-react .rb-table th.t-name{text-align:left;padding-left:2px}
 .screen-react .rb-table td{height:48px;padding:0 4px;border-top:1px solid var(--line,#ebebeb);color:#222;font-size:15px;text-align:right;white-space:nowrap}
@@ -316,6 +317,22 @@ const CSS = `
 .screen-react .rb-table tr.is-me td{background:#f6f0fe}
 .screen-react .rb-table tr.is-me td.t-rank{color:var(--purple,#7e38e4)}
 .screen-react .rb-table tr.is-me td.t-name{color:#111;font-weight:700}
+.screen-react .rb-nmrow{display:flex;align-items:center;min-width:0}
+.screen-react .rb-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.screen-react .rb-nmrow .rb-badge{flex:none}
+.screen-react .rb-table tr.is-gold td{background:#fff5d6}
+.screen-react .rb-table tr.is-silver td{background:#f0f2f5}
+.screen-react .rb-table tr.is-bronze td{background:#fbe9da}
+.screen-react .rb-medal{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;font-size:14px;font-weight:800;line-height:1;box-shadow:inset 0 -2px 0 rgba(0,0,0,.14)}
+.screen-react tr.is-gold .rb-medal{background:linear-gradient(180deg,#ffd960 0%,#e3a600 100%);color:#4a3300}
+.screen-react tr.is-silver .rb-medal{background:linear-gradient(180deg,#f2f4f7 0%,#a9b2be 100%);color:#2d343d}
+.screen-react tr.is-bronze .rb-medal{background:linear-gradient(180deg,#f2b583 0%,#b96a2e 100%);color:#3a1c06}
+.screen-react .rb-trophy{flex:none;display:inline-flex;width:17px;height:17px;margin-left:4px}
+.screen-react .rb-trophy svg{display:block;width:100%;height:100%}
+.screen-react tr.is-gold .rb-trophy{color:#e0a100}
+.screen-react tr.is-silver .rb-trophy{color:#98a2af}
+.screen-react tr.is-bronze .rb-trophy{color:#c0733a}
+.screen-react .rb-table tr.is-me.is-medal td:first-child{box-shadow:inset 4px 0 0 var(--purple,#7e38e4)}
 .screen-react .rb-badge{display:inline-block;margin-left:5px;padding:0 5px;border-radius:4px;background:#ffd43b;color:#3d2c00;font-size:11px;font-weight:800;line-height:17px;vertical-align:1px}
 .screen-react .rb-pin-cap{padding:10px 12px 4px;border-top:6px solid #f3f3f5;color:#7a7a80;font-size:13px;font-weight:600}
 .screen-react .rb-state{display:flex;flex-direction:column;align-items:center;gap:10px;padding:30px 16px;color:#55555b;font-size:15px;line-height:22px;text-align:center}
@@ -590,11 +607,20 @@ export function mountReactBoard(el, data, opts = {}) {
 
   function rowEl(r, adminMe) {
     const badge = r.badge === 'admin' || (r.me && adminMe) ? h('span', { class: 'rb-badge', 'data-test': 'rboard-badge' }, 'admin') : null;
+    // 12-09 사용자 "1~3등은 금은동 표시랑 이름 옆에 트로피 · 배경도 금은동" — 실전 순위(board-view.js)와 같은 모양 · 같은 색
+    const medal = medalOf(r.rank);
+    const cls = [r.me ? 'is-me' : '', medal ? `is-medal is-${medal}` : ''].filter(Boolean).join(' ') || null;
+    let trophy = null;
+    if (medal) {
+      trophy = h('span', { class: 'rb-trophy', 'data-test': 'rboard-trophy', 'aria-hidden': 'true' });
+      trophy.innerHTML = TROPHY_SVG;
+    }
     return h(
       'tr',
-      { class: r.me ? 'is-me' : null, 'data-test': 'rboard-row', 'data-me': r.me ? '1' : '0', 'data-rank': String(r.rank) },
-      h('td', { class: 't-rank' }, n0(r.rank)),
-      h('td', { class: 't-name' }, r.nick, badge),
+      { class: cls, 'data-test': 'rboard-row', 'data-me': r.me ? '1' : '0', 'data-rank': String(r.rank) },
+      h('td', { class: 't-rank' }, medal ? h('span', { class: 'rb-medal', 'aria-label': `${r.rank}등` }, n0(r.rank)) : n0(r.rank)),
+      // 이름이 길어도 트로피 · admin 표시는 안 잘리게(이름만 … 으로 줄어요)
+      h('td', { class: 't-name' }, h('span', { class: 'rb-nmrow' }, h('span', { class: 'rb-nm' }, r.nick), trophy, badge)),
       h('td', { class: 't-avg' }, secText(r.avg)),
       h('td', null, secText(r.best)),
       h('td', null, secText(r.worst)),
