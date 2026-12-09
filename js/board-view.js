@@ -35,7 +35,8 @@ const NICK_MAX = 10;
 const NICK_OK = /^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9 _]+$/u; // 서버와 같은 규칙(한글·영문·숫자·공백·_)
 const HINT = '한글·영문·숫자 10자까지';
 // 이번 판 기록이 서버에 안 남은 이유(board.js 의 why). 'done'(이미 보낸 판 — 새로고침)은 남은 거라 빠져요.
-const NOT_RECORDED = new Set(['nosid', 'device', 'expired', 'fast', 'limit', 'notsaved']); // 'limit' = 그 기기 하루 200판 넘음(서버 v2)
+const NOT_RECORDED = new Set(['nosid', 'device', 'expired', 'fast', 'limit', 'notsaved', 'human']); // 'limit' = 그 기기 하루 200판 넘음(서버 v2) · 'human' = 사람 확인이 안 됨(12-10)
+export const HUMAN_NOTE = '사람 확인이 안 돼서 이번 기록은 순위에 남지 않았어요. 처음 화면 아래에 확인 칸이 뜨면 눌러 주세요.';
 
 /* ───────── 자기 CSS 한 번만 붙이기 ───────── */
 let cssReady = null;
@@ -289,7 +290,7 @@ export function mountBoard(el, data, opts = {}) {
   function headline(d) {
     const a = d.all;
     const okN = a.of ?? 0;
-    const note = d.saved === false && NOT_RECORDED.has(d.why) ? '이번 기록은 순위에 남지 않았어요.' : '';
+    const note = d.saved === false && NOT_RECORDED.has(d.why) ? (d.why === 'human' ? HUMAN_NOTE : '이번 기록은 순위에 남지 않았어요.') : '';
     const ok = okOf(d);
     // 12-05 검수: 도전 수(번)는 바로 아래 성공률 줄이 보여 줘요 — 맨 위 줄에는 사람 수(명)만 둬서 '명'과 '번'이 섞이지 않게
     // 12-07 사용자: "'이번엔 실패 · 성공한 사람 15명'이 무슨 말인지 잘 이해가 안 돼" → 이번 판 결과와 지금까지 성공한 사람 수가 따로 읽히게

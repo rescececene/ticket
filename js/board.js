@@ -55,7 +55,7 @@
 import * as hall from './hall.js';
 import { shownRank } from './sim.js';
 import * as show from './show.js';
-import { takeHuman } from './human.js';
+import { waitHuman } from './human.js';
 
 // ── 서버 주소 ───────────────────────────────────────────────
 export const DEFAULT_API = 'https://ticket-board.get943.workers.dev';
@@ -514,6 +514,9 @@ const looksLikeBoard = (d) => !!d && d.today && typeof d.today === 'object';
 // ── 한 판 ───────────────────────────────────────────────────
 let gen = 0; // startRun 마다 1씩 늘어요(새 판)
 let starting = null; // { gen, promise } 진행 중인 시작 요청
+let startWhy = null; // 시작을 서버가 안 받은 이유(12-10 낮: 'human' = 사람 확인이 안 됨) — 결과 화면 한 줄에 써요
+/** 사람 확인 표를 기다리는 가장 긴 시간(ms). 오픈은 누른 때 + 10초라 그 안에 보내면 돼요(판은 기다리지 않고 바로 시작해요) */
+const HUMAN_WAIT_MS = 8000;
 let job = null; // 이번 판 결과 보내기 { gen, sid, body, promise, saved, resend, resent }
 let last = null; // 마지막으로 받은 순위 data
 
@@ -530,6 +533,7 @@ export function startRun() {
   const my = gen;
   job = null;
   last = null;
+  startWhy = null;
   drop('session', KEY.sid);
   drop('session', KEY.done);
   if (!API || !RECORD) {
@@ -542,12 +546,21 @@ export function startRun() {
   } catch {
     return Promise.resolve(null);
   }
-  // 12-10: 사람 확인 표(js/human.js)를 같이 보내요 — 꺼져 있으면(로컬 · PC) 아무것도 안 넣어요. 표를 기다리느라 시작을 늦추지 않아요
-  const ts = takeHuman();
-  const promise = call('/run/start', ts === undefined ? { device: dev } : { device: dev, ts }, START_TIMEOUT)
+  // 12-10: 사람 확인 표(js/human.js)를 같이 보내요 — 꺼져 있으면(로컬 · PC) 아무것도 안 넣어요.
+  // 표가 아직 없으면 8초까지 기다렸다가 보내고, 기다린 시간(wait_ms)을 같이 보내요 → 서버는 시작 시각을 그만큼 앞으로 적어요(기록이 짧아지지 않게).
+  // 판은 이 요청을 기다리지 않고 바로 시작해요(오픈은 누른 때 + 10초).
+  const pressedAt = Date.now();
+  const promise = waitHuman(HUMAN_WAIT_MS)
+    .then((ts) => {
+      if (my !== gen) return null;
+      const waited = Math.max(0, Math.round(Date.now() - pressedAt));
+      const body = ts === undefined ? { device: dev } : { device: dev, ts, ...(waited > 0 ? { wait_ms: waited } : {}) };
+      return call('/run/start', body, START_TIMEOUT);
+    })
     .then((r) => {
+      if (!r || my !== gen) return null; // 그사이 새 판이 시작됐어요
       const sid = r.data && typeof r.data.sid === 'string' && SID_RE.test(r.data.sid) ? r.data.sid : null;
-      if (my !== gen) return null; // 그사이 새 판이 시작됐어요
+      if (!sid && r.data && r.data.why === 'human') startWhy = 'human';
       if (sid) write('session', KEY.sid, sid);
       return sid;
     })
@@ -578,7 +591,7 @@ async function runFinish(j, payload) {
   if (j.gen !== gen) return null; // 그사이 새 판
   if (!sid) {
     if (job === j) job = null; // 보낸 게 없으니 다음에 부르면 다시 해 봐요
-    return fetchBoard({ why: 'nosid', ok: payload.ok });
+    return fetchBoard({ why: startWhy === 'human' ? 'human' : 'nosid', ok: payload.ok });
   }
   if (read('session', KEY.done) === sid) {
     // 이미 보낸 판(결과 화면 새로고침 등) — 다시 보내지 않고 순위만 받아 와요. 이름 바꾸기는 이 판(sid)으로 해요.

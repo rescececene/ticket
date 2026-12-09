@@ -28,6 +28,7 @@ import { runEntryTransition } from './entry.js';
 import { isPhoneLike } from '../device.js';
 import { ROUNDS, summarize, fmtSec, secText, pctLine, sendReact, startReact, sendMode, fetchReactBoard, mountReactBoard, ensureReactCss, sendReactNick, renameBox } from '../react-board.js';
 import { getNick } from '../board.js';
+import { human } from '../human.js';
 
 export const TIMEOUT_MS = 3000; // 켜진 뒤 이 안에 안 누르면 그 회차 3.000초
 export const PRACTICE_OPEN_MS = 5000; // 회차마다 화면이 뜬 때부터 오픈까지(실전 모드는 10초 — show.js FIXED.openDelayMs)
@@ -55,6 +56,7 @@ const REFUSED = Object.freeze({
   device: '기록 확인에 실패했어요. 처음부터 다시 해 주세요.',
 });
 const NO_TICKET = '서버와 연결이 안 돼서 이번 기록은 남기지 못했어요.';
+const NO_HUMAN = '사람 확인이 안 돼서 이번 기록은 남지 않았어요. 처음 화면 아래에 확인 칸이 뜨면 눌러 주세요.';
 
 /** 이 화면이 폰인가(실전 [실전 모드 시작]과 같은 기준 — 로컬 시험 ?test=1 은 그래픽 칩만 건너뛰어요) */
 function phoneHere(ctx) {
@@ -71,7 +73,7 @@ export default {
   mount(el, ctx, data) {
     ensureReactCss();
     if (data && data.view === 'board') boardView(el, ctx, data);
-    else if (data && data.view === 'result' && Array.isArray(data.times) && data.times.length === ROUNDS) resultView(el, ctx, data.times, data.tok);
+    else if (data && data.view === 'result' && Array.isArray(data.times) && data.times.length === ROUNDS) resultView(el, ctx, data.times, data.tok, data.noTok);
     else if (needTicket(ctx, data)) ticketStep(el, ctx);
     else practiceRound(el, ctx, data);
   },
@@ -92,6 +94,7 @@ function needTicket(ctx, data) {
 function ticketStep(el, ctx) {
   ctx.expose('react', { times: [], phase: 'ticket', round: 0, openedAt: null, sent: null });
   const cover = typeof ctx.loading === 'function' ? ctx.loading('') : null;
+  human.setSafe(true); // 12-10 낮: 사람 확인 표가 없으면 새로 받고, 체크 칸이 꼭 필요하면 이 로딩 위에 보여 줘요(1회차가 뜨면 app.js 가 다시 숨겨요)
   const done = (r) => {
     try {
       if (cover) cover.close();
@@ -99,7 +102,7 @@ function ticketStep(el, ctx) {
       /* 덮개 닫기에 실패해도 그대로 */
     }
     if (!ctx.alive()) return;
-    ctx.go('react', { round: 0, tok: r && r.kind === 'ok' ? r.tok : null });
+    ctx.go('react', { round: 0, tok: r && r.kind === 'ok' ? r.tok : null, noTok: r && r.kind === 'refused' ? r.why : null });
   };
   startReact().then(done, () => done(null));
 }
@@ -126,6 +129,7 @@ function practiceRound(el, ctx, data) {
   const times = new Array(ROUNDS).fill(null);
   if (data && Array.isArray(data.times)) data.times.forEach((v, i) => (times[i] = i < round && Number.isFinite(v) ? v : null));
   const tok = data && typeof data.tok === 'string' && data.tok ? data.tok : null; // 이 묶음의 입장권(12-10) — 회차마다 넘기고 결과 화면이 서버에 내요
+  const noTok = data && typeof data.noTok === 'string' ? data.noTok : null; // 입장권을 못 받은 이유(서버가 안 줌 — 'human' 등)
   const shownAt = clock.now();
   const openAt = shownAt + PRACTICE_OPEN_MS; // 이 회차 오픈 시각(open.js 가 세션 오픈 시각으로 써요)
   let openedAt = null; // 단추가 켜진 때(open.js 가 알려 줘요)
@@ -193,13 +197,13 @@ function practiceRound(el, ctx, data) {
     // 실전에선 여기서 ① 이동 화면으로 가요 — 그 모양을 잠깐만 보여 주고 넘어가요(속도는 10번 뒤에)
     const shown = ms < TIMEOUT_MS ? await runEntryTransition(el, { aMs: Math.round(ctx.rng.range(ENTRY_MIN_MS, ENTRY_MAX_MS)), bMs: 0, keep: false, signal: ctx.signal }) : true;
     if (!shown || !ctx.alive()) return;
-    if (next >= ROUNDS) ctx.go('react', { view: 'result', times: times.slice(), tok });
-    else ctx.go('react', { round: next, times: times.slice(), tok });
+    if (next >= ROUNDS) ctx.go('react', { view: 'result', times: times.slice(), tok, noTok });
+    else ctx.go('react', { round: next, times: times.slice(), tok, noTok });
   }
 }
 
 /** 10회 뒤 결과: 평균 · 최고 · 최저 · 상위 % · 10회 칸 · [다시 하기] [기록판] [처음으로] */
-function resultView(el, ctx, times, tok) {
+function resultView(el, ctx, times, tok, noTok) {
   const { h } = ctx;
   let sent = null; // 서버 답
   let lastBoard = null;
@@ -262,8 +266,8 @@ function resultView(el, ctx, times, tok) {
     }
     // 12-10 긴급: 시작할 때 입장권을 못 받았으면(통신 실패) 서버가 기록을 안 받아요 → 보내지 않고 알려요
     if (typeof tok !== 'string' || !tok) {
-      sent = { kind: 'skip', why: 'notok' };
-      note(box, NO_TICKET);
+      sent = { kind: 'skip', why: noTok === 'human' ? 'human' : 'notok' };
+      note(box, noTok === 'human' ? NO_HUMAN : NO_TICKET);
       return;
     }
     sending = true;

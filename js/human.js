@@ -8,6 +8,8 @@
 //   human.setSafe(true|false)     화면이 바뀔 때 — 처음 · 결과 · 기록판 화면이면 true(이때만 새 표를 받고 확인 칸을 보여 줘요).
 //   takeHuman()                   시작 요청에 넣을 값: 표(글자) | '!wait'(아직 못 받음) | '!blocked'(파일을 못 받음) | '!error' | '!unsupported'
 //                                 | undefined(꺼져 있음 — 요청에 아무것도 안 넣어요). 표는 한 번 주면 버려요(서버에서도 한 번만 쓸 수 있어요).
+//   waitHuman(ms)                 표가 올 때까지 ms 까지 기다렸다가 takeHuman() 과 같은 값(12-10 낮 — 순위 서버가 확인 안 된 시작을 막아서,
+//                                 막 열자마자 누른 사람도 표를 실어 보내게). 이미 표가 있거나 막힘 · 오류 · 지원 안 됨이면 바로.
 // 표는 5분짜리라 4분 30초가 지나면 안 보내고, 다음에 안전한 화면에 왔을 때 새로 받아요(저절로 다시 받지 않아요 — 게임 중에 확인 칸이 뜨지 않게).
 
 export const HUMAN_KEY = '0x4AAAAAAGn5whRqzCHCBrDe'; // 공개용 사이트 열쇠(비밀 열쇠는 순위 서버에만 있어요)
@@ -25,7 +27,7 @@ const CSS = `
 `;
 
 /** doc · win · now 를 넣어 만들어요(시험은 흉내를 넣어요). */
-export function createHuman({ doc, win, now = () => Date.now() } = {}) {
+export function createHuman({ doc, win, now = () => Date.now(), later = (fn, ms) => setTimeout(fn, ms) } = {}) {
   let st = 'off'; // off | loading | pending | ready | blocked | error | unsupported
   let token = null;
   let tokenAt = 0;
@@ -114,7 +116,7 @@ export function createHuman({ doc, win, now = () => Date.now() } = {}) {
     doc.head.append(s);
   }
 
-  return {
+  const api = {
     /** 앱이 뜰 때 한 번. src = 확인 서비스 파일 주소 · sitekey = 공개용 사이트 열쇠 */
     init({ src, sitekey } = {}) {
       if (st !== 'off' || !doc || !win || !src || !sitekey) return;
@@ -182,10 +184,26 @@ export function createHuman({ doc, win, now = () => Date.now() } = {}) {
     get boxShown() {
       return needsUser && safe;
     },
+
+    /** 표가 올 때까지 maxMs 까지 기다려요 → take() 와 같은 값(꺼져 있으면 undefined) */
+    wait(maxMs = 0) {
+      const t0 = now();
+      return new Promise((resolve) => {
+        const tick = () => {
+          if (st === 'off') return resolve(undefined);
+          const done = fresh() || st === 'blocked' || st === 'error' || st === 'unsupported' || now() - t0 >= maxMs;
+          if (done) return resolve(api.take());
+          later(tick, 100);
+        };
+        tick();
+      });
+    },
   };
+  return api;
 }
 
 const G = globalThis;
 /** 이 페이지의 사람 확인(init 을 부르기 전에는 꺼져 있어요). */
 export const human = createHuman({ doc: G.document, win: G.window });
 export const takeHuman = () => human.take();
+export const waitHuman = (ms) => human.wait(ms);
