@@ -328,22 +328,20 @@ const CSS = `
 .screen-react .rb-refresh{flex:none;min-height:40px}
 .screen-react .rb-card{margin-top:14px;border:1px solid var(--line,#ebebeb);border-radius:14px;overflow:hidden}
 .screen-react .rb-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:15px;font-variant-numeric:tabular-nums}
-.screen-react .rb-table col.c-rank{width:13%}
-.screen-react .rb-table col.c-num{width:18.5%}
+.screen-react .rb-table col.c-rank{width:12%}
+.screen-react .rb-table col.c-num{width:17%}
 .screen-react .rb-table th{height:38px;padding:0 2px;background:#fafafb;color:#7a7a80;font-size:13px;font-weight:600;text-align:center;white-space:nowrap}
 .screen-react .rb-table th.t-rank{text-align:center}
 .screen-react .rb-table th.t-name{text-align:left;padding-left:6px}
 .screen-react .rb-table td{height:48px;padding:0 2px;border-top:1px solid var(--line,#ebebeb);color:#4f535e;font-size:15px;text-align:center;white-space:nowrap}
 .screen-react .rb-table td.t-rank{color:#8a8d94;font-weight:700;text-align:center}
-.screen-react .rb-table td.t-name{padding-left:6px;color:#222;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.screen-react .rb-table td.t-name{padding:4px 2px 4px 6px;color:#222;text-align:left;white-space:normal}
 .screen-react .rb-table td.t-avg{color:#111;font-weight:800}
 .screen-react .rb-table tr[data-rank="1"] td.t-rank,.screen-react .rb-table tr[data-rank="2"] td.t-rank,.screen-react .rb-table tr[data-rank="3"] td.t-rank{color:#111;font-weight:800}
 .screen-react .rb-table tr.is-me td{background:#f6f0fe}
 .screen-react .rb-table tr.is-me td.t-rank{color:var(--purple,#7e38e4)}
 .screen-react .rb-table tr.is-me td.t-name{color:#111;font-weight:700}
-.screen-react .rb-nmrow{display:flex;align-items:center;min-width:0}
-.screen-react .rb-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.screen-react .rb-nmrow .rb-badge{flex:none}
+.screen-react .rb-nmrow{display:block;min-width:0;line-height:20px;overflow-wrap:anywhere}
 .screen-react .rb-table tr.is-gold td{background:#fff5d6}
 .screen-react .rb-table tr.is-silver td{background:#f0f2f5}
 .screen-react .rb-table tr.is-bronze td{background:#fbe9da}
@@ -351,7 +349,7 @@ const CSS = `
 .screen-react tr.is-gold .rb-medal{background:linear-gradient(180deg,#ffd960 0%,#e3a600 100%);color:#4a3300}
 .screen-react tr.is-silver .rb-medal{background:linear-gradient(180deg,#f2f4f7 0%,#a9b2be 100%);color:#2d343d}
 .screen-react tr.is-bronze .rb-medal{background:linear-gradient(180deg,#f2b583 0%,#b96a2e 100%);color:#3a1c06}
-.screen-react .rb-trophy{flex:none;display:inline-flex;width:17px;height:17px;margin-left:4px}
+.screen-react .rb-trophy{display:inline-flex;width:17px;height:17px;margin-left:4px;vertical-align:-3px}
 .screen-react .rb-trophy svg{display:block;width:100%;height:100%}
 .screen-react tr.is-gold .rb-trophy{color:#e0a100}
 .screen-react tr.is-silver .rb-trophy{color:#98a2af}
@@ -643,7 +641,8 @@ export function mountReactBoard(el, data, opts = {}) {
       'tr',
       { class: cls, 'data-test': 'rboard-row', 'data-me': r.me ? '1' : '0', 'data-rank': String(r.rank) },
       h('td', { class: 't-rank' }, medal ? h('span', { class: 'rb-medal', 'aria-label': `${r.rank}등` }, n0(r.rank)) : n0(r.rank)),
-      // 이름이 길어도 트로피 · admin 표시는 안 잘리게(이름만 … 으로 줄어요)
+      // 12-10 사용자 "기록판 이름 다 표기되게" — 긴 이름은 … 대신 둘째 줄로. 트로피 · admin 표시는 이름 끝 글자 뒤에 이어 붙어요
+      // (따로 세로 칸을 차지하면 1등 + admin + 10글자 이름이 360px 에서 5줄로 쪼개져서)
       h('td', { class: 't-name' }, h('span', { class: 'rb-nmrow' }, h('span', { class: 'rb-nm' }, r.nick), trophy, badge)),
       h('td', { class: 't-avg' }, secText(r.avg)),
       h('td', null, secText(r.best)),

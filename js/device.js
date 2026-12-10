@@ -62,3 +62,7 @@ export function isPhoneLike(nav = typeof navigator !== 'undefined' ? navigator :
   if (Number.isFinite(touch) && touch <= 0) return false;
   return !gpuLooksDesktop(gpuOf());
 }
+
+// PC 에서 반응속도 연습을 열려고 하면 뜨는 창 글(12-09 사용자 "반응속도도 PC 안 되게 막아줘") —
+// 처음 화면(home.js)과 반응속도 화면(react.js — 기록판 · 결과 화면 단추, 화면 입구)이 같은 글을 써요
+export const PRACTICE_PC_TEXT = ['PC에서는 반응속도 연습을 할 수 없습니다.', '모바일에서 이용해주세요.'].join(String.fromCharCode(10));

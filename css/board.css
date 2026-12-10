@@ -185,18 +185,18 @@
   min-width: 0;
 }
 
+/* 12-10 사용자 "기록판 이름 다 표기되게" — 긴 이름은 … 으로 자르지 않고 둘째 줄로 넘겨 다 보여요
+   (띄어쓰기가 있으면 거기서, 없으면 아무 글자 사이에서 — base.css 의 keep-all 이어도 넘어가게 anywhere) */
 .bd-nick {
   min-width: 0;
-  overflow: hidden;
   color: var(--bd-ink);
   font-size: 16px;
   font-weight: 600;
   line-height: 22px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
-/* 주인 폰 표시 — 이름 바로 오른쪽 작은 노란 'admin'. 이름이 길면 이름만 … 으로 줄어요(표시는 안 줄어요) */
+/* 주인 폰 표시 — 이름 바로 오른쪽 작은 노란 'admin'. 이름이 길면 이름이 둘째 줄로 넘어가고 표시는 그대로예요 */
 .bd-badge {
   flex: none;
   align-self: center;

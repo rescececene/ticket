@@ -9,7 +9,7 @@
 
 import { bloom, posterTitle } from './open.js';
 import { bestParts } from '../resultcard.js';
-import { isPhoneLike } from '../device.js';
+import { isPhoneLike, PRACTICE_PC_TEXT } from '../device.js';
 import { human } from '../human.js';
 
 function dots(ymd) {
@@ -65,7 +65,7 @@ async function humanGate(ctx, go) {
 
 // 흐름 글은 실제 앱처럼 붙여 써요('…해주세요' — 12-05 검수)
 const PC_TEXT = ['PC에서는 예매할 수 없습니다.', '모바일에서 이용해주세요.'].join(String.fromCharCode(10));
-const PRACTICE_PC_TEXT = ['PC에서는 반응속도 연습을 할 수 없습니다.', '모바일에서 이용해주세요.'].join(String.fromCharCode(10));
+// 반응속도 연습 PC 창 글(PRACTICE_PC_TEXT)은 device.js 에 있어요 — 반응속도 화면(react.js)도 같은 글을 써요
 
 export default {
   mount(el, ctx) {
@@ -86,7 +86,7 @@ export default {
     // 12-04 사용자: "버튼이름 연습시작 을 실전 모드 시작 이라고 바꾸자"
     const start = h('button', { type: 'button', class: 'btn purple hm-start', 'data-test': 'start' }, '실전 모드 시작');
     // 12-09 사용자: [실전 모드 시작] 밑 '반응속도 연습'(같은 폭 · 보조 모양) + 그 밑 작은 '반응속도 기록판 보기'(js/screens/react.js)
-    // PC 도 연습은 돼요(기록만 안 남아요 — react.js). 모양은 공통 단추(btn sub) + 여기 몇 줄이라 css 파일을 안 고쳐요.
+    // PC 는 연습을 못 열어요(아래 click — 기록판 · 결과 화면 단추와 화면 입구는 react.js 가 막아요). 모양은 공통 단추(btn sub) + 여기 몇 줄이라 css 파일을 안 고쳐요.
     const practice = h('button', { type: 'button', class: 'btn sub hm-start hm-react', 'data-test': 'react-start', style: { marginTop: '10px' } }, '반응속도 연습');
     const reactBoard = h(
       'button',

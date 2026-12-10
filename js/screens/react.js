@@ -9,7 +9,8 @@
 //   누르면(실전에선 ① 이동 화면으로 가는 순간) ① 이동 화면 모양을 0.4~0.8초만 보여 주고 다음 회차의 오픈 대기 화면으로 가요.
 //   실전 화면과 다른 표시는 큰 그림 위 ← 옆 작은 칩 '반응속도 연습 3/10' 하나뿐이에요.
 //   나가기: 그림 위 ←(실전과 같이 ctx.quit → 처음 화면) · 휴대폰 뒤로 가기(app.js SIDE 규칙) · 새로고침 = 처음 화면.
-// 10회 뒤 결과 화면 → POST /react/finish(폰 · 공개 주소만). PC 는 연습은 되지만 기록은 안 보내요('PC 기록은 남지 않아요').
+// 10회 뒤 결과 화면 → POST /react/finish(폰 · 공개 주소만). PC 는 연습 회차부터 못 열어요(12-09 처음 화면 단추 · 12-10 기록판 · 결과 단추와 화면 입구도 —
+//   practiceOk · pcBlocked). 그래도 결과 화면까지 오면 기록은 안 보내요('PC 기록은 남지 않아요').
 //   로컬 미리보기(?api= 없음)도 안 보내요. 서버 실패면 [다시 보내기].
 // 12-09 사용자 "반응속도 기록판도 이름 작성되게 해줘": 기록을 남긴 결과 화면의 '평균 상위 ○%' 줄 아래 '이름: ○○ [이름 바꾸기]' 한 줄(react-board.js renameBox —
 //   실전 결과 화면의 [이름 바꾸기]와 같은 모양 · 같은 말) · 기록판 내 줄 아래에도 [이름 바꾸기]. 이름은 localStorage 'tp-nick'(실전과 같은 열쇠), 없으면 서버 답 내 줄 이름.
@@ -25,7 +26,7 @@
 
 import openScreen from './open.js';
 import { runEntryTransition } from './entry.js';
-import { isPhoneLike } from '../device.js';
+import { isPhoneLike, PRACTICE_PC_TEXT } from '../device.js';
 import { ROUNDS, summarize, fmtSec, secText, pctLine, sendReact, startReact, sendMode, fetchReactBoard, mountReactBoard, ensureReactCss, sendReactNick, renameBox } from '../react-board.js';
 import { getNick } from '../board.js';
 import { human } from '../human.js';
@@ -64,6 +65,23 @@ function phoneHere(ctx) {
   return isPhoneLike(navigator, { skipGpu: localTest });
 }
 
+/** 연습 회차로 가도 되나(12-10 사용자 "기록판보고 반응속도 연습으로 넘어가면 pc에서 되는데?"): PC 막기가 처음 화면 단추(home.js)에만 있어서
+ *  기록판 아래 [반응속도 연습] · 결과 화면 [다시 하기]로는 PC 도 회차가 열렸어요. 연습 회차로 가는 단추는 모두 이걸 거쳐요 —
+ *  PC 면 처음 화면과 같은 '연습 불가' 창만 띄우고 지금 화면 그대로 false. */
+function practiceOk(ctx) {
+  if (phoneHere(ctx)) return true;
+  ctx.alert(PRACTICE_PC_TEXT, { title: '연습 불가' });
+  return false;
+}
+
+/** 화면 입구 막기: 단추 말고 다른 길(앞으로 생길 단추 · 로컬 ?screen=react 등)로 PC 에서 연습 회차가 열려도 회차를 안 띄워요.
+ *  빈 화면 위에 '연습 불가' 창 → [확인] → 처음 화면. 입장권(/react/start)도 안 받아요. */
+function pcBlocked(ctx) {
+  Promise.resolve(ctx.alert(PRACTICE_PC_TEXT, { title: '연습 불가' })).then(() => {
+    if (ctx.alive()) ctx.go('home');
+  });
+}
+
 /** 이름을 바꿀 수 있는 곳인가: 기록을 보낼 수 있는 곳(공개 주소 · 기록 켜짐) + 폰. 로컬 미리보기 · PC 는 기록이 없으니 단추를 안 보여 줘요. */
 function canRename(ctx) {
   return sendMode() === 'ok' && phoneHere(ctx);
@@ -74,6 +92,7 @@ export default {
     ensureReactCss();
     if (data && data.view === 'board') boardView(el, ctx, data);
     else if (data && data.view === 'result' && Array.isArray(data.times) && data.times.length === ROUNDS) resultView(el, ctx, data.times, data.tok, data.noTok);
+    else if (!phoneHere(ctx)) pcBlocked(ctx); // 여기부터는 연습 회차 — PC 는 어느 길로 와도 막아요(12-10)
     else if (needTicket(ctx, data)) ticketStep(el, ctx);
     else practiceRound(el, ctx, data);
   },
@@ -129,7 +148,9 @@ function boardView(el, ctx, data) {
   const again = h('button', { type: 'button', class: 'btn purple', 'data-test': 'rx-again' }, '반응속도 연습');
   const home = h('button', { type: 'button', class: 'btn sub', 'data-test': 'rx-home' }, '처음으로');
   wrap.append(h('div', { class: 'rx-acts' }, again, home));
-  ctx.on(again, 'click', () => ctx.go('react'));
+  ctx.on(again, 'click', () => {
+    if (practiceOk(ctx)) ctx.go('react');
+  });
   ctx.on(home, 'click', () => ctx.go('home'));
 }
 
@@ -254,7 +275,9 @@ function resultView(el, ctx, times, tok, noTok) {
     h('div', { class: 'rx-acts' }, again, h('div', { class: 'rx-two' }, boardBtn, home)),
   );
   el.append(res);
-  ctx.on(again, 'click', () => ctx.go('react'));
+  ctx.on(again, 'click', () => {
+    if (practiceOk(ctx)) ctx.go('react');
+  });
   ctx.on(boardBtn, 'click', () => ctx.go('react', { view: 'board', board: lastBoard }));
   ctx.on(home, 'click', () => ctx.go('home'));
 
