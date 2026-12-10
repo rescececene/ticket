@@ -312,9 +312,35 @@
   transform: rotate(45deg);
 }
 
-/* 아래 띠(ui.dock): 좌석 정보 + [좌석선택완료] — 0.12초에 올라와요(12-04 밤 사용자 "구매하기 버튼 뜨는거 … 바로", 12-05 검수 A6-7) */
+/* 아래 띠(ui.dock): 왼쪽 '총 1매' + 오른쪽 [티켓가격선택] — 0.12초에 올라와요(12-04 밤 사용자 "구매하기 버튼 뜨는거 … 바로", 12-05 검수 A6-7)
+   12-10 밤 사용자(진짜 예매 해 보고) "좌석 누르면 좌측 하단에 총 1매라고 뜨고 티켓가격선택 이 있는데 이걸 눌러야 해" */
 .screen-seat .st-sheet {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
   animation: st-up 0.12s ease-out;
+}
+
+.screen-seat .st-count {
+  flex: none;
+  margin: 0;
+  padding-left: 2px;
+  color: #111;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.screen-seat .st-count-n {
+  margin: 0 1px;
+  color: var(--purple, #7b3fe4);
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.screen-seat .st-sheet .btn {
+  flex: 1 1 auto;
+  width: auto;
 }
 
 .screen-seat .st-info {

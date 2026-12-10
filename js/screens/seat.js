@@ -2,9 +2,10 @@
 //   회색 도구 줄: 왼쪽 동그란 ← · 가운데 [잔여좌석보기 | 좌석가격보기] · 오른쪽 동그란 ↻
 //   "* F1 구역의 좌석 배치도 입니다." → 왼쪽 "F1구역 1열" 줄 이름 + 작은 네모 칸(살 수 있는 자리 연두 · 팔린 자리 옅은 회색), 통로 간격, 가로 밀기
 //   오른쪽 아래 청록 "원하는 좌석이 없다면? ▷" → 다른 구역 선택 / 자동배정
-//   연두 칸을 누르면 선택 표시 + 아래에 좌석 정보·[좌석선택완료] 띠가 올라와요. 1인 1매라 한 자리만.
+//   연두 칸을 누르면 선택 표시 + 아래 띠가 올라와요: 왼쪽 '총 1매' · 오른쪽 [티켓가격선택](이걸 눌러야 넘어가요). 1인 1매라 한 자리만.
+//   (12-10 밤 사용자가 진짜 예매 해 보고: "좌석 누르면 좌측 하단에 총 1매라고 뜨고 티켓가격선택 이 있는데 이걸 눌러야 해" — 예전 띠는 좌석 이름·등급·가격 + [좌석선택완료])
 // 시험 계약: 좌석마다 [data-test="seat"][data-seat="F1-2-5"][data-sold="0|1"](화면에 보이는 대로), 고른 좌석엔 [data-mine="1"],
-//   [data-test="next"][data-quick="1"] 좌석선택완료(고르기 전엔 .is-off), [data-test="back"] ← 구역 다시 고르기 → 'zone',
+//   [data-test="next"][data-quick="1"] 티켓가격선택(고르기 전엔 .is-off · 띠 없음), [data-test="seat-count"] '총 1매', [data-test="back"] ← 구역 다시 고르기 → 'zone',
 //   [data-test="map-refresh"] ↻, [data-test="left-view"] 잔여좌석보기, [data-test="price-view"] 좌석가격보기,
 //   [data-test="more"] 원하는 좌석이 없다면? → 창의 [data-test="modal-zone"] 다른 구역 · [data-test="modal-auto"] 자동배정(→ '이런 거에 의존하지 마세요..ㅠㅠ' 안내만, 배정은 안 해요).
 //   '이미 선택된 좌석입니다.'는 ctx.modal(확인 단추 main).
@@ -52,10 +53,6 @@ export default {
     s.zone = zone.id;
     const pieces = hall.mapPieces(zone.id);
     const grid = hall.seatGrid(zone.id);
-    const gradeOf = (zid) => {
-      const z = hall.zoneById(zid);
-      return z.grade === 'wheel' ? 'wheel' : z.grade;
-    };
 
     let mapAt = 0; // 지도에 보이는 정보의 시각
     let picked = null; // 고른 좌석 id(1인 1매)
@@ -114,12 +111,10 @@ export default {
 
     // ── 원하는 좌석이 없다면? / 아래 띠(고르면 올라와요)
     const more = ui.floatPill('원하는 좌석이 없다면?', { test: 'more' });
-    const seatName = h('p', { class: 'st-seatname' });
-    const seatGrade = h('span', { class: 'st-gradechip' });
-    const seatPrice = h('b', { class: 'st-price' });
     // data-quick: 짧은 누름(chaos.wrapTap — 첫 터치 무시·누르는 순간 멈춤·연타로 늘이기 없음, 12-05 검수 A4-1)
-    const next = h('button', { type: 'button', class: 'btn purple is-off', 'data-test': 'next', 'data-quick': '1' }, '좌석선택완료');
-    const info = h('div', { class: 'st-info' }, seatName, h('p', { class: 'st-gp' }, seatGrade, seatPrice));
+    const next = h('button', { type: 'button', class: 'btn purple is-off', 'data-test': 'next', 'data-quick': '1' }, '티켓가격선택');
+    const count = h('b', { class: 'st-count-n' }, '1');
+    const info = h('p', { class: 'st-count', 'data-test': 'seat-count' }, '총 ', count, '매'); // 1인 1매라 늘 1
     let sheet = null; // 아래 띠(ui.dock) — 고를 때마다 새로 붙여서 띠 높이가 알약 자리에 반영돼요
 
     el.append(tool, notice, scroller, more);
@@ -192,12 +187,7 @@ export default {
         sheet.classList.add('st-sheet');
         el.append(sheet);
       }
-      const z = hall.zoneById(hall.parseSeatId(picked).zone);
-      const g = grades[gradeOf(z.id)];
-      seatName.textContent = hall.seatLabel(picked);
-      seatGrade.textContent = g.label;
-      seatGrade.dataset.grade = g.id;
-      seatPrice.textContent = fmt.won(z.price);
+      count.textContent = '1';
     }
 
     /** 지도 새로 받기: at 때 모습을 바로 한꺼번에 그려요(12-07 — 칠하기 기다림 없음). */
