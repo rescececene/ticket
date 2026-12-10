@@ -316,24 +316,31 @@
    12-10 밤 사용자(진짜 예매 해 보고) "좌석 누르면 좌측 하단에 총 1매라고 뜨고 티켓가격선택 이 있는데 이걸 눌러야 해" */
 .screen-seat .st-sheet {
   flex-direction: row;
-  align-items: center;
-  gap: 14px;
+  align-items: stretch;
+  gap: 8px;
   animation: st-up 0.12s ease-out;
 }
 
+/* 12-10 밤 사용자 "하단 1매 색깔도 오른쪽 버튼이랑 동일하게" — '총 1매' 칸도 버튼과 같은 보라 바탕 · 흰 글씨 · 같은 높이 */
 .screen-seat .st-count {
+  display: flex;
   flex: none;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--btn-h);
   margin: 0;
-  padding-left: 2px;
-  color: #111;
+  padding: 0 18px;
+  border-radius: 6px;
+  background: var(--purple);
+  color: #ffffff;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .screen-seat .st-count-n {
-  margin: 0 1px;
-  color: var(--purple, #7b3fe4);
+  margin: 0 1px 0 5px;
+  color: #ffffff;
   font-size: 18px;
   font-weight: 800;
 }
