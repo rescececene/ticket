@@ -1,0 +1,83 @@
+// 진짜 예매 안내 화면(12-10 사용자: "쿠팡플레이로 가라고 화면 바꿀거" · 고른 모양 D1 = 보라 카드 + "20:00까지 남은 시간").
+//   켜져 있으면 처음 화면의 [실전 모드 시작] 자리에 보라 안내 카드가 뜨고 실전 모드를 못 시작해요(app.js begin 도 막아요).
+//   반응속도 연습은 그대로 돼요(사용자: "반응속도 기록판 보기 대신 반응속도 연습만 가능하게 링크").
+//   예매처 이름은 원래 사이트에 안 써요 — 이 안내 카드 글에만 사용자가 정해서 써요(시험 tests/test_requirements.py 가 이 파일만 봐줘요).
+//
+// 켜고 끄기: CLOSED_FROM(이 시각부터 켜짐 · null = 끔). 남은 시간은 OPEN_AT 까지예요.
+// 남은 시간은 폰 시계(Date.now()) 기준이에요 — 서버 시각을 부르면 오래 띄워 둔 화면마다 순위 서버를 불러 하루 한도를 써요.
+// 로컬 미리보기는 주소에 ?closed=1 이 있을 때만 켜져요(다른 시험은 그대로 돌게).
+
+export const CLOSED_FROM = Date.parse('2026-12-10T19:40:00+09:00');
+export const OPEN_AT = Date.parse('2026-12-10T20:00:00+09:00');
+
+const pad = (n) => String(n).padStart(2, '0');
+
+function isLocal(loc) {
+  try {
+    return /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/i.test(loc.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** 안내 화면이 켜져 있나. */
+export function isClosed(now = Date.now(), loc = globalThis.location, from = CLOSED_FROM) {
+  if (loc && isLocal(loc)) {
+    try {
+      return new URLSearchParams(loc.search || '').get('closed') === '1';
+    } catch {
+      return false;
+    }
+  }
+  return from != null && Number.isFinite(from) && now >= from;
+}
+
+/** 켜질 때까지 남은 ms(이미 켜졌거나 꺼 둔 판 · 로컬이면 null) — 띄워 둔 처음 화면을 그 시각에 다시 그려요. */
+export function msUntilClosed(now = Date.now(), loc = globalThis.location, from = CLOSED_FROM) {
+  if ((loc && isLocal(loc)) || from == null || !Number.isFinite(from) || now >= from) return null;
+  return from - now;
+}
+
+/** 남은 시간 글: '12:34' · 한 시간 넘으면 '1:02:03' · 다 됐으면 null(초는 올려서 — 0.2초 남아도 '00:01'). */
+export function leftText(ms) {
+  if (!(ms > 0)) return null;
+  const s = Math.ceil(ms / 1000);
+  const hh = Math.floor(s / 3600);
+  const mm = Math.floor((s % 3600) / 60);
+  const ss = s % 60;
+  return hh > 0 ? `${hh}:${pad(mm)}:${pad(ss)}` : `${pad(mm)}:${pad(ss)}`;
+}
+
+export const CLOSED_FOOT = '실전 모드는 잠시 닫혀 있어요.';
+
+/** 보라 안내 카드 → { el, tick() } — tick() 이 남은 시간 글을 고쳐요(바뀔 때만). */
+export function closingCard(h, now = () => Date.now(), openAt = OPEN_AT) {
+  const label = h('span', { class: 'cl-label' }, '20:00까지 남은 시간');
+  const num = h('b', { class: 'cl-num', 'data-test': 'closing-left' }, '');
+  const el = h(
+    'div',
+    { class: 'cl-card', 'data-test': 'closing' },
+    h('span', { class: 'cl-pill' }, '연습 끝'),
+    h('p', { class: 'cl-head' }, '지금 바로', h('br'), h('em', '쿠팡플레이'), '로', h('br'), '가세요'),
+    h('p', { class: 'cl-sub' }, '연습한 대로만 하면 돼요.'),
+    h('div', { class: 'cl-row' }, label, num),
+  );
+  let last = '';
+  const tick = () => {
+    const t = leftText(openAt - now());
+    const key = t || 'open';
+    if (key === last) return;
+    last = key;
+    if (t) {
+      label.textContent = '20:00까지 남은 시간';
+      num.textContent = t;
+      el.removeAttribute('data-open');
+    } else {
+      label.textContent = '20:00 예매';
+      num.textContent = '열렸어요!';
+      el.setAttribute('data-open', '1');
+    }
+  };
+  tick();
+  return { el, tick };
+}

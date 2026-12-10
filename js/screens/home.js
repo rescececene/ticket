@@ -11,6 +11,7 @@ import { bloom, posterTitle } from './open.js';
 import { bestParts } from '../resultcard.js';
 import { isPhoneLike, PRACTICE_PC_TEXT } from '../device.js';
 import { human } from '../human.js';
+import { isClosed, msUntilClosed, closingCard, CLOSED_FOOT } from '../closing.js';
 
 function dots(ymd) {
   return String(ymd || '').replace(/-/g, '.');
@@ -67,6 +68,51 @@ async function humanGate(ctx, go) {
 const PC_TEXT = ['PC에서는 예매할 수 없습니다.', '모바일에서 이용해주세요.'].join(String.fromCharCode(10));
 // 반응속도 연습 PC 창 글(PRACTICE_PC_TEXT)은 device.js 에 있어요 — 반응속도 화면(react.js)도 같은 글을 써요
 
+/** 진짜 예매 안내 화면(js/closing.js) — 포스터 · 공연 이름 · 기간 · 장소는 그대로, 그 밑에 보라 안내 카드(20:00까지 남은 시간)와
+ *  '반응속도 연습' 글 링크 하나(12-10 사용자: "반응속도 기록판 보기 대신 반응속도 연습만 가능하게 링크"). 실전 모드는 못 시작해요. */
+function mountClosed(el, ctx, period) {
+  const { h, svg, show } = ctx;
+  const card = closingCard(h);
+  const practice = h(
+    'button',
+    {
+      type: 'button',
+      class: 'cl-link',
+      'data-test': 'react-start',
+    },
+    '반응속도 연습',
+  );
+  el.append(
+    h('div', { class: 'hm-hero' }, bloom(svg, { shade: 'bottom' }), posterTitle(h, show)),
+    h(
+      'div',
+      { class: 'hm-body' },
+      h('h1', { class: 'hm-title' }, show.title),
+      h('dl', { class: 'hm-meta' }, h('dt', '공연기간'), h('dd', period), h('dt', '공연장소'), h('dd', show.venue)),
+      card.el,
+      practice,
+      h('p', { class: 'cl-foot' }, CLOSED_FOOT),
+    ),
+  );
+  // 남은 시간: 0.25초마다 보고 글이 바뀔 때만 고쳐요(1초 간격이면 초 경계와 어긋나 한 칸씩 건너뛰어 보여요)
+  const id = setInterval(() => {
+    if (ctx.alive()) card.tick();
+  }, 250);
+  ctx.signal.addEventListener('abort', () => clearInterval(id), { once: true });
+
+  let started = false;
+  ctx.on(practice, 'click', () => {
+    if (started) return;
+    const localTest = !!ctx.params.test && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+    if (!isPhoneLike(navigator, { skipGpu: localTest })) {
+      ctx.alert(PRACTICE_PC_TEXT, { title: '연습 불가' });
+      return;
+    }
+    started = true;
+    humanGate(ctx, () => ctx.go('react'));
+  });
+}
+
 export default {
   mount(el, ctx) {
     const { h, svg, show, store } = ctx;
@@ -99,6 +145,12 @@ export default {
       '반응속도 기록판 보기',
     );
 
+    // 진짜 예매 안내가 켜져 있으면(js/closing.js) 안내 카드 화면으로 — 실전 모드 단추 · 기록 칸 · 기록판 보기 없이
+    if (isClosed()) {
+      mountClosed(el, ctx, period);
+      return;
+    }
+
     el.append(
       h('div', { class: 'hm-hero' }, bloom(svg, { shade: 'bottom' }), posterTitle(h, show)),
       h(
@@ -123,6 +175,14 @@ export default {
     loadBoard(); // 누르는 순간 바로 부를 수 있게 미리 받아 둬요
 
     let started = false;
+    // 안내가 켜질 시각이 되면 띄워 둔 처음 화면도 안내 화면으로 다시 그려요(누르고 들어가는 중이면 그대로 둬요)
+    const closeIn = msUntilClosed();
+    if (closeIn != null && closeIn < 12 * 3600 * 1000) {
+      const tid = setTimeout(() => {
+        if (ctx.alive() && !started) ctx.go('home');
+      }, closeIn + 50);
+      ctx.signal.addEventListener('abort', () => clearTimeout(tid), { once: true });
+    }
     // 12-09 사용자 "반응속도도 PC 안 되게 막아줘" — 실전과 같은 가리기(기록판 보기는 PC 도 돼요)
     ctx.on(practice, 'click', () => {
       if (started) return;

@@ -419,3 +419,85 @@
 .screen-open .dt-snack.is-on {
   opacity: 1;
 }
+
+/* ── 진짜 예매 안내 카드(12-10 · js/closing.js · 고른 모양 D1) ── */
+.cl-card {
+  margin-top: 22px;
+  padding: 22px 20px 18px;
+  border-radius: 16px;
+  background: var(--purple);
+  color: #fff;
+}
+.cl-pill {
+  display: inline-block;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.cl-head {
+  margin: 14px 0 8px;
+  font-size: 27px;
+  font-weight: 800;
+  line-height: 1.32;
+  letter-spacing: -0.045em;
+  word-break: keep-all;
+}
+.cl-head em {
+  font-style: normal;
+  color: #ffe45c;
+}
+.cl-sub {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.88);
+}
+.cl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+}
+.cl-label {
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.85);
+  white-space: nowrap;
+}
+.cl-num {
+  font-size: 34px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.cl-card[data-open] .cl-num {
+  color: #ffe45c;
+  font-size: 28px;
+}
+.cl-link {
+  align-self: center;
+  min-height: 44px;
+  margin-top: 14px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: #55555b;
+  font: inherit;
+  font-size: 16px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.cl-foot {
+  margin: 10px 0 0;
+  text-align: center;
+  color: #8a8a8f;
+  font-size: 14px;
+}
