@@ -86,6 +86,11 @@ function readParams(search) {
     screen: (SCREENS.includes(screen) || SIDE.includes(screen)) && LOCAL_HOST ? screen : null,
     seed: seed != null ? Math.floor(Math.abs(seed)) : null, // 같은 결과가 나오게
     diff: DIFF_IDS.includes(diff) ? diff : null, // (시험용) 난이도 — 없으면 고정값 지옥
+    // 둘러보기(12-10 밤 사용자: "내가 안에 들어가서 화면 매진시간 상관없이 볼수있도록 페이지하나 띄워줘봐") — 공개 주소에서도 돼요:
+    //   ?look=1 → 구역 화면부터 · ?look=1&zone=F3 → 그 구역 좌석 화면부터. 판매는 '오픈 12초 뒤' 모습에서 멈춰 있고(구역마다 1할 남짓 남음),
+    //   매진 창 · 8분 제한이 없고, 빈자리를 누르면 늘 잡혀요. 기록은 어디에도 안 남아요(순위 서버 · 이 폰의 내 기록 모두 — board.js hasTestParams).
+    look: q.get('look') === '1',
+    lookZone: q.get('zone'),
   });
 }
 const params = readParams(location.search);
@@ -176,7 +181,8 @@ function finish(ok, reason = '') {
     }
     session.outcome = { ok: !!ok, reason: String(reason || ''), at: t, totalMs: Math.max(0, t - session.openAt) };
     const seats = (session.seats || []).slice(0, FIXED.count);
-    session.saved = store.saveRun(store.makeRun(session, { seatLabels: seats.map((id) => hall.seatLabel(id)) }));
+    if (params.look) session.saved = { isBest: false, best: store.best(session.diff), prev: store.best(session.diff) }; // 둘러보기 판은 내 기록에도 안 남겨요
+    else session.saved = store.saveRun(store.makeRun(session, { seatLabels: seats.map((id) => hall.seatLabel(id)) }));
   }
   dropTimeUp(); // 화면이 먼저 끝냈으면(예: 결제 화면의 시간 초과 창) 줄 서 있던 '시간 초과' 창은 안 띄워요
   // 화면이 넘어가는 중이면 go 가 무시되지만, 넘어가던 이동이 결과 화면에 내려앉아요(go 안의 '이미 끝난 판' 확인).
@@ -562,7 +568,7 @@ async function go(name, data) {
   const now = clock.now();
   const entry = { name, mod, ac: new AbortController(), enteredAt: now, enterAt: now, visit: visits[name], session };
   // 대기열을 지나 날짜 화면에 들어온 순간부터 좌석 선택 8분(날짜 화면으로 되돌아온 건 그대로)
-  if (name === 'date' && session && !session.outcome && (from === 'queue' || sim.deadline == null)) startDeadline(now);
+  if (name === 'date' && session && !session.outcome && !params.look && (from === 'queue' || sim.deadline == null)) startDeadline(now); // 둘러보기는 8분 제한이 없어요
   current = entry;
   navigating = false;
   delete $app.dataset.busy;
@@ -724,7 +730,8 @@ function prepareDirect(name) {
   // 12-07 판매가 오픈 기준 고정 시계(sim abs: 10초 시작 · 바로가기 판은 아래 DIRECT_END 대로 1분 안팎 매진)라서 바로가기는 오픈 12초 뒤로 쳐요(30초면 시험할 빈자리가 거의 없어요)
   // 화면 한가운데로 바로 들어가는 판(날짜 · 보안문자 · 구역 · 좌석 · 결제 · 결과)은 느린 연습 시간표(DIRECT_END)로 팔려요 — 순위에 안 남는 시험 · 개발용이라
   // 난이도(sim PARAMS abs.endSec)를 당겨도 그 화면을 둘러볼 빈자리가 남아 있게요. 대기열 바로가기는 진짜 시간표 그대로예요.
-  setupRun({ openAt: now - (name === 'queue' ? 1500 : 12000), endSec: name === 'queue' ? null : DIRECT_END });
+  // 둘러보기(?look=1)는 진짜 시간표로 '오픈 12초 뒤' 모습을 만들어 그대로 멈춰요(아래 sim.lookAround) — 구역마다 1할 남짓 남은 모습
+  setupRun({ openAt: now - (name === 'queue' ? 1500 : 12000), endSec: name === 'queue' || params.look ? null : DIRECT_END });
   const s = session;
   const late = 420;
   s.log.open.lateMs = late;
@@ -734,7 +741,8 @@ function prepareDirect(name) {
   // 결제·결과 바로가기는 잡은 좌석이 있어야 볼 게 있어요 → 이번 판을 '붙는 판'으로 정하고(sim.forceLuck — 시험용) 좌석을 잡아요
   // (12-05 검수: 반응 0.42초 줄이라 대부분 떨어지는 판이 돼 '선택된 좌석이 없습니다.'만 떴어요). 다른 바로가기는 그대로 뽑기예요.
   if (name === 'pay' || name === 'result') sim.forceLuck(0, now);
-  if (TIMED.includes(name)) startDeadline(now); // 날짜 화면부터는 좌석 선택 8분이 이미 돌고 있어요
+  if (params.look) sim.lookAround(now); // 판매 멈춤 · 빈자리는 늘 잡힘
+  else if (TIMED.includes(name)) startDeadline(now); // 날짜 화면부터는 좌석 선택 8분이 이미 돌고 있어요
   const at = SCREENS.indexOf(name);
   if (at > SCREENS.indexOf('date')) {
     s.date = SHOW.dates[0].id;
@@ -743,7 +751,7 @@ function prepareDirect(name) {
   if (at > SCREENS.indexOf('zone')) {
     let best = hall.ZONES[0];
     for (const z of hall.ZONES) if (sim.leftByZone(s.date, z.id, now) > sim.leftByZone(s.date, best.id, now)) best = z;
-    s.zone = best.id;
+    s.zone = params.look && hall.zoneById(params.lookZone) ? params.lookZone : best.id; // 둘러보기 ?zone=F3 → 그 구역부터
   }
   if (at > SCREENS.indexOf('seat')) {
     const free = sim.seatsOf(s.date, s.zone, now).filter((x) => !x.sold);
@@ -888,7 +896,7 @@ function boot() {
   setInterval(checkDeadline, 250);
   clearLive(); // 새로고침하면 처음 화면(진행 중이던 판은 이어 가지 않아요 — 12-05)
   startHuman();
-  const start = params.screen ?? 'home';
+  const start = params.look ? (hall.zoneById(params.lookZone) ? 'seat' : 'zone') : (params.screen ?? 'home');
   prepareDirect(start);
   go(start);
 }

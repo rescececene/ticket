@@ -5,7 +5,12 @@
 //   POST {API}/react/finish {device, nick, times:[정수 ms 10개, 0~5000]}
 //     → 200 {saved:true, avg_ms, best_ms, worst_ms, n:<전체 묶음 수>, pct:<상위 % 소수 한 자리>, board:{n, devices, top:[줄], me:줄|null}}
 //     → 200 {saved:false, why:'pc'|'device'|'bad'|'limit'}   (bad = times 모양 틀림 · limit = 그 폰 하루 200묶음)
-//   GET {API}/react/board?device=<토큰> → 200 {n, devices, top:[줄 최대 50], me:줄|null}
+//   GET {API}/react/board?device=<토큰> → 200 {n, devices, top:[줄 최대 50], me:줄|null}   (일반예매 판 — REACT_SINCE 뒤에 낸 묶음만)
+//   GET {API}/react/board?device=<토큰>&era=pre → 같은 모양   (선예매 판 — REACT_SINCE 전에 낸 묶음 · 얼어 있는 판)
+//     12-10 23시 사용자 "반응속도 기록판은 안나눈거야?" → "아니야 0초에 바로열리는게아니니까 바꿔야해"
+//     ([예매하기]가 정각 뒤 0~1초 무작위로 열리게 바뀌어서 옛 기록과 조건이 달라요 — docs/real-20261210.md 7번)
+//     → 기록판 맨 위에 탭 [일반예매] [선예매]. 처음엔 늘 일반예매. 선예매 판은 처음 누를 때 한 번만 받아 이 판이 떠 있는 동안 기억하고, 보기만 해요(이름 바꾸기 없음).
+//     /react/finish · /react/nick 답의 board · n · pct 는 일반예매 기준이에요.
 //   줄 = {rank, nick, avg_ms, best_ms, worst_ms, me:boolean, badge:'admin'|null}
 //        (폰마다 가장 좋은 평균 한 줄 · 평균 오름차순 · 같으면 먼저 낸 것)
 //   POST {API}/react/nick {device, nick}   (12-09 사용자 "반응속도 기록판도 이름 작성되게") — 이 폰의 반응속도 기록 이름을 바꿔요
@@ -21,6 +26,7 @@
 //
 // 시험 계약(data-test): rboard · rboard-head · rboard-count · rboard-refresh · rboard-row(data-me="1|0", data-rank) ·
 //   rboard-pin · rboard-empty · rboard-loading · rboard-error · rboard-retry · rboard-off · rboard-badge ·
+//   탭: rx-era-gen(일반예매) · rx-era-pre(선예매) — 켜진 쪽이 aria-pressed="true". 기록판 [data-test="rboard"] 에 data-era="gen|pre"(선예매 탭 안도 같은 rboard-… 이름을 써요) ·
 //   이름 바꾸기(접두사 = rboard | rx): {접두사}-nick(칸) · {접두사}-nick-name(이름 글 — 결과 화면만) · {접두사}-rename(단추) ·
 //   {접두사}-nick-input · {접두사}-nick-save · {접두사}-nick-cancel · {접두사}-nick-hint(안내 · 오류) · {접두사}-nick-msg(바꾼 뒤 한 줄) · rboard-tools(내 줄 아래 단추 줄)
 
@@ -195,16 +201,18 @@ export async function sendReact(times, tok) {
   return { kind: 'fail' };
 }
 
-/** 기록판 받기 → 그리기 좋은 모양 | null(서버가 안 됨 · 로컬 미리보기) */
-export async function fetchReactBoard() {
+/** 기록판 받기 → 그리기 좋은 모양 | null(서버가 안 됨 · 로컬 미리보기)
+ *  extra.era 'pre' 면 선예매 판(GET /react/board?…&era=pre — 답 모양은 같아요). 없거나 'gen' · 모르는 값이면 일반예매(주소에 era 를 안 붙여요). */
+export async function fetchReactBoard(extra) {
   if (!API) return null;
+  const pre = !!extra && extra.era === 'pre';
   let device = '';
   try {
     device = ensureDevice();
   } catch {
     device = '';
   }
-  const r = await call(`/react/board?device=${encodeURIComponent(device)}`, null, BOARD_TIMEOUT);
+  const r = await call(`/react/board?device=${encodeURIComponent(device)}${pre ? '&era=pre' : ''}`, null, BOARD_TIMEOUT);
   return r.status === 200 ? normBoard(r.data) : null;
 }
 
@@ -322,8 +330,9 @@ const CSS = `
 .screen-react .rx-acts .btn{min-height:50px;border-radius:8px;font-size:17px}
 .screen-react .rx-acts .rx-two{display:flex;gap:10px}
 .screen-react .rx-acts .rx-two .btn{flex:1 1 0;min-width:0}
-.screen-react .rb-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
-.screen-react .rb-count{margin-top:4px;color:#111;font-size:16px;font-weight:700;line-height:24px}
+.screen-react .rb-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:40px}
+.screen-react .rb-eras{margin:8px calc(-1 * var(--gutter,20px)) 0}
+.screen-react .rb-count{margin-top:14px;color:#111;font-size:16px;font-weight:700;line-height:24px}
 .screen-react .rb-sub{margin-top:2px;color:#636366;font-size:14px;line-height:21px}
 .screen-react .rb-refresh{flex:none;min-height:40px}
 .screen-react .rb-card{margin-top:14px;border:1px solid var(--line,#ebebeb);border-radius:14px;overflow:hidden}
@@ -572,59 +581,80 @@ export function renameBox(opts = {}) {
       st.edit = null;
       draw();
     },
+    /** 이름을 저장하는 중인가(그동안은 기록판 탭을 안 바꿔요 — 저장 답을 놓치지 않게) */
+    busy() {
+      return !!(st.edit && st.edit.busy);
+    },
   };
 }
 
-/** 기록판을 el 안에 그려요. data = normBoard 모양 | Promise | null.
- *  opts.onRefresh: () => Promise<normBoard | null>   [새로고침] · [다시 시도] (자동으로 다시 부르지 않아요 — 손으로만)
- *  opts.onNick: (이름) => Promise<sendReactNick 답>   있으면 내 줄(me) 아래에 [이름 바꾸기](없으면 · 내 줄이 없으면 단추 없음)
- *  → { el, update(data) } */
+/** 기록판을 el 안에 그려요. data = normBoard 모양 | Promise | null (일반예매 판).
+ *  opts.onRefresh: () => Promise<normBoard | null>   [새로고침] · [다시 시도] (자동으로 다시 부르지 않아요 — 손으로만 · 일반예매 탭)
+ *  opts.onNick: (이름) => Promise<sendReactNick 답>   있으면 내 줄(me) 아래에 [이름 바꾸기](없으면 · 내 줄이 없으면 단추 없음 · 일반예매 탭에만)
+ *  opts.onEra: (era) => Promise<normBoard | 서버 답 | null>   [선예매] 탭을 처음 누를 때(와 그 탭의 [다시 시도]). era 는 'pre'.
+ *              없으면 fetchReactBoard({ era: 'pre' }) 를 스스로 불러요(화면 react.js 를 안 고쳐도 돼요).
+ *  opts.eras: false 면 탭 없이 예전처럼 판 하나만 그려요
+ *  → { el, update(data) }   (update 는 일반예매 판을 바꿔요) */
 export function mountReactBoard(el, data, opts = {}) {
   ensureReactCss();
-  const root = h('section', { class: 'rb', 'data-test': 'rboard', 'aria-label': '반응속도 기록판' });
+  const root = h('section', { class: 'rb', 'data-test': 'rboard', 'data-era': 'gen', 'aria-label': '반응속도 기록판' });
   el.append(root);
   let token = 0;
+  let preToken = 0;
   let busy = false;
-  let cur = null; // 지금 그려진 기록판(ready 일 때)
+  let era = 'gen'; // 켜진 탭 — 처음엔 늘 일반예매('gen'), 누르면 선예매('pre')
+  let gen = { phase: 'loading', d: null }; // 일반예매 판: loading · ready · error
+  let pre = { phase: 'idle', d: null }; // 선예매 판: idle(아직 안 받음) · loading · ready · error — 한 번 받으면 이 판이 떠 있는 동안 기억해요
   const local = !API;
+  const useEras = !local && opts.eras !== false;
+  const fetchEra = typeof opts.onEra === 'function' ? opts.onEra : (e) => fetchReactBoard({ era: e });
   const nickBox =
     !local && typeof opts.onNick === 'function'
       ? renameBox({
           prefix: 'rboard',
           onNick: opts.onNick,
           onSaved(res, nick) {
+            // 서버에 있는 내 이름이 바뀌었어요 → 기억해 둔 선예매 판은 버리고, 다음에 그 탭을 누를 때 한 번 다시 받아요(실전 기록판과 같아요)
+            preToken += 1;
+            pre = { phase: 'idle', d: null };
             // 답에 기록판이 있으면 그걸로 다시 그리고, 없으면 내 줄 이름만 바꿔요
             if (res && res.board) {
               set(res.board);
               return;
             }
-            if (cur) {
-              for (const r of cur.top) if (r.me) r.nick = nick;
-              if (cur.me) cur.me.nick = nick;
-              draw('ready', cur);
+            if (gen.phase === 'ready' && gen.d) {
+              for (const r of gen.d.top) if (r.me) r.nick = nick;
+              if (gen.d.me) gen.d.me.nick = nick;
+              draw();
             }
           },
         })
       : null;
 
   const refreshBtn = () =>
-    local || typeof opts.onRefresh !== 'function'
+    local || era === 'pre' || typeof opts.onRefresh !== 'function'
       ? null
       : h('button', { type: 'button', class: 'btn sub small rb-refresh', 'data-test': 'rboard-refresh', onclick: refresh, disabled: busy }, busy ? '불러오는 중' : '새로고침');
 
+  /* 탭 둘 — [일반예매] [선예매]. 실전 기록판 탭(css/board.css 의 .bd-tabs · .bd-tab)과 같은 모양 · 같은 높이(48px)예요.
+     켜진 쪽이 aria-pressed="true"(밑줄 · 굵은 글씨). 불러오는 중 · 못 불러옴일 때도 보여요. 로컬 미리보기는 판이 없어서 탭도 없어요. */
+  function tabsEl() {
+    if (!useEras) return null;
+    const tab = (e, label) =>
+      h('button', { type: 'button', class: 'bd-tab', 'data-test': `rx-era-${e}`, 'aria-pressed': String(era === e), onclick: () => pickEra(e) }, label);
+    return h('div', { class: 'bd-tabs bd-eras rb-eras', role: 'group', 'aria-label': '기록 고르기' }, tab('gen', '일반예매'), tab('pre', '선예매'));
+  }
+
+  // 맨 위: 제목 + [새로고침](일반예매 탭만 — 선예매 판은 얼어 있어요) → 탭 → 그 탭의 묶음 수 · 사람 수
   function head(d) {
-    return h(
-      'div',
-      { class: 'rb-head' },
-      h(
-        'div',
-        null,
-        h('h1', { class: 'rx-title', 'data-test': 'rboard-head' }, '반응속도 기록판'),
-        h('p', { class: 'rb-count', 'data-test': 'rboard-count' }, d ? `지금까지 ${n0(d.n)}번 · ${n0(d.devices)}명` : '지금까지 –번 · –명'),
-        h('p', { class: 'rb-sub' }, '폰마다 가장 좋은 평균 한 줄 · 평균이 빠른 순'),
-      ),
-      refreshBtn(),
-    );
+    const isPre = era === 'pre';
+    const count = d ? `${isPre ? '선예매 때' : '지금까지'} ${n0(d.n)}번 · ${n0(d.devices)}명` : `${isPre ? '선예매 때' : '지금까지'} –번 · –명`;
+    return [
+      h('div', { class: 'rb-head' }, h('h1', { class: 'rx-title', 'data-test': 'rboard-head' }, '반응속도 기록판'), refreshBtn()),
+      tabsEl(),
+      h('p', { class: 'rb-count', 'data-test': 'rboard-count' }, count),
+      h('p', { class: 'rb-sub' }, '폰마다 가장 좋은 평균 한 줄 · 평균이 빠른 순'),
+    ];
   }
 
   function rowEl(r, adminMe) {
@@ -673,15 +703,31 @@ export function mountReactBoard(el, data, opts = {}) {
     );
   }
 
-  function draw(phase, d) {
-    cur = phase === 'ready' ? d : null;
-    if (nickBox && cur && cur.me) nickBox.set({ nick: getNick() || cur.me.nick, server: cur.me.nick });
-    const kids = [head(phase === 'ready' ? d : null)];
+  // 지금 켜진 탭의 판을 그려요. focus = 'tab' 이면 다시 그린 뒤 켜진 탭 단추에 초점(키보드 · 읽어 주기)
+  function draw(focus = null) {
+    const isPre = era === 'pre';
+    const s = isPre ? pre : gen;
+    const phase = s.phase;
+    const d = phase === 'ready' ? s.d : null;
+    if (nickBox && gen.phase === 'ready' && gen.d && gen.d.me) nickBox.set({ nick: getNick() || gen.d.me.nick, server: gen.d.me.nick });
+    // 탭 단추에 초점이 있었으면 다시 그린 뒤에도 그 탭에 둬요
+    let keepTab = focus === 'tab';
+    if (!keepTab) {
+      try {
+        const act = document.activeElement;
+        keepTab = !!act && root.contains(act) && /^rx-era-/.test(act.getAttribute('data-test') || '');
+      } catch {
+        keepTab = false;
+      }
+    }
+    const kids = head(d);
     if (local) {
       kids.push(h('div', { class: 'rb-card' }, h('div', { class: 'rb-state', 'data-test': 'rboard-off' }, '로컬 미리보기에서는 기록판을 볼 수 없어요.')));
-    } else if (phase === 'loading') {
+    } else if (phase === 'loading' || phase === 'idle') {
       kids.push(h('div', { class: 'rb-card' }, h('div', { class: 'rb-state', 'data-test': 'rboard-loading', role: 'status' }, '기록판을 불러오고 있어요')));
     } else if (phase === 'error') {
+      // 선예매 탭의 [다시 시도]는 그 판만 다시 받아요(일반예매 탭은 onRefresh 가 있을 때만)
+      const canRetry = isPre || typeof opts.onRefresh === 'function';
       kids.push(
         h(
           'div',
@@ -689,48 +735,59 @@ export function mountReactBoard(el, data, opts = {}) {
           h(
             'div',
             { class: 'rb-state', 'data-test': 'rboard-error', role: 'alert' },
-            '기록판을 불러오지 못했어요',
-            typeof opts.onRefresh === 'function' ? h('button', { type: 'button', class: 'btn sub small', 'data-test': 'rboard-retry', onclick: refresh }, '다시 시도') : null,
+            isPre ? '선예매 기록을 불러오지 못했어요' : '기록판을 불러오지 못했어요',
+            canRetry ? h('button', { type: 'button', class: 'btn sub small', 'data-test': 'rboard-retry', onclick: isPre ? retryPre : refresh }, '다시 시도') : null,
           ),
         ),
       );
     } else {
       const adminMe = myBadge() === 'admin';
       const card = h('div', { class: 'rb-card' });
-      const tools = { done: false }; // [이름 바꾸기] 줄은 내 줄(목록 안 · 아래 '내 기록') 중 하나에만
+      // [이름 바꾸기] 줄은 일반예매 탭의 내 줄(목록 안 · 아래 '내 기록') 중 하나에만. 선예매 탭은 보기만 해요.
+      const tools = isPre ? null : { done: false };
       if (d.top.length) card.append(table(d.top, adminMe, tools));
-      else card.append(h('div', { class: 'rb-state', 'data-test': 'rboard-empty' }, '아직 기록이 없어요. 첫 기록을 남겨 보세요.'));
+      else card.append(h('div', { class: 'rb-state', 'data-test': 'rboard-empty' }, isPre ? '선예매 때 남긴 기록이 없어요.' : '아직 기록이 없어요. 첫 기록을 남겨 보세요.'));
       // 내 줄이 목록(최대 50줄)에 없으면 아래에 '내 기록'으로 붙여요
       if (d.me && !d.top.some((r) => r.me)) {
         card.append(h('div', { 'data-test': 'rboard-pin' }, h('p', { class: 'rb-pin-cap' }, '내 기록'), table([d.me], adminMe, tools)));
       }
       kids.push(card, h('p', { class: 'rb-unit' }, '단위: 초 · 최고 = 가장 빠른 한 번 · 최저 = 가장 느린 한 번'));
     }
-    root.replaceChildren(...kids);
+    root.setAttribute('data-era', era);
+    root.replaceChildren(...kids.filter(Boolean));
+    if (keepTab) {
+      const b = root.querySelector(`[data-test="rx-era-${era}"]`);
+      if (b) b.focus({ preventScroll: true });
+    }
   }
 
+  // 일반예매 판 바꾸기(처음 · [새로고침] · 이름을 바꾼 뒤 · update)
   function set(next) {
     const my = ++token;
     if (nickBox) nickBox.close(); // 새로 그리면 입력칸은 닫아요(바꾼 뒤 한 줄은 남아요)
     if (local) {
-      draw('off', null);
+      gen = { phase: 'off', d: null };
+      draw();
       return;
     }
     if (next && typeof next.then === 'function') {
-      draw('loading', null);
+      gen = { phase: 'loading', d: null };
+      draw();
       Promise.resolve(next)
         .catch(() => null)
         .then((v) => {
           if (my !== token || !root.isConnected) return;
           busy = false;
           const d = v && v.norm === true ? v : normBoard(v);
-          draw(d ? 'ready' : 'error', d);
+          gen = { phase: d ? 'ready' : 'error', d };
+          draw();
         });
       return;
     }
     busy = false;
     const d = next && next.norm === true ? next : normBoard(next);
-    draw(d ? 'ready' : 'error', d);
+    gen = { phase: d ? 'ready' : 'error', d };
+    draw();
   }
 
   function refresh() {
@@ -743,6 +800,42 @@ export function mountReactBoard(el, data, opts = {}) {
       p = Promise.resolve(null);
     }
     set(Promise.resolve(p));
+  }
+
+  /** 선예매 판 받기 — 처음 누를 때 한 번(그리고 그 탭의 [다시 시도]). 받은 판은 이 기록판이 떠 있는 동안 기억해요(탭을 오가도 다시 안 불러요). */
+  function loadPre() {
+    const my = ++preToken;
+    pre = { phase: 'loading', d: null };
+    let p;
+    try {
+      p = fetchEra('pre');
+    } catch {
+      p = null;
+    }
+    Promise.resolve(p)
+      .catch(() => null)
+      .then((v) => {
+        if (my !== preToken || !root.isConnected) return;
+        const d = v && v.norm === true ? v : normBoard(v);
+        pre = { phase: d ? 'ready' : 'error', d };
+        if (era === 'pre') draw();
+      });
+  }
+
+  function retryPre() {
+    if (pre.phase !== 'error') return;
+    loadPre();
+    draw();
+  }
+
+  /** 탭 누르기 — 같은 탭이면 그대로. 이름을 저장하는 중에는 안 바꿔요(저장 답을 놓치지 않게). */
+  function pickEra(next) {
+    const e = next === 'pre' ? 'pre' : 'gen';
+    if (!useEras || era === e || (nickBox && nickBox.busy())) return;
+    era = e;
+    if (nickBox) nickBox.close();
+    if (era === 'pre' && pre.phase === 'idle') loadPre();
+    draw('tab');
   }
 
   set(data);

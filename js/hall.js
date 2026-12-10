@@ -356,6 +356,16 @@ export function mapPieces(zoneId) {
   return z ? [z] : [];
 }
 
+/** 구역 화면에 처음 들어갔을 때 보이는 가로 끝(그림 좌표). 진짜 화면은 배치도 그림이 화면보다 커서(599px — 393 폭 폰) 왼쪽 끝부터 여기까지만 보이고,
+ *  그 오른쪽 구역(1층 H · D1 · D2 · 2층 E1~E4)은 옆으로 밀어야 보여요(12-10 23:10 사용자 사진 "오른쪽으로 땡겨야 이화면떠"). = -24 + 393 ÷ 0.5512 */
+export const FIRST_VIEW_RIGHT = 689;
+
+/** 그 구역이 처음 화면 밖(오른쪽)에 있나 — 조각이 모두 처음 보이는 범위의 오른쪽에 있을 때만 true. */
+export function needsDrag(zoneId) {
+  const z = zoneById(zoneId);
+  return !!z && z.polys.every((poly) => Math.min(...poly.map((q) => q[0])) >= FIRST_VIEW_RIGHT);
+}
+
 /** 등급 → 그 등급 구역 이름 목록(배치도 순서). 'general' 엔 휠체어석이 안 들어가요. */
 export function groupsOfGrade(grade) {
   return [...new Set(ZONES.filter((z) => z.grade === grade).map((z) => z.group))];

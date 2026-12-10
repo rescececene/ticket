@@ -49,7 +49,7 @@
 //   sim.tryGrab('0219', 'F1-2-5', tapAt, lagMs)          // [좌석선택완료]: 잡기(1인 1매)
 //   sim.autoAssign('0219', ['B1a', 'B1b'], tapAt, lagMs) // 자동배정: 그 구역에서 남은 자리 하나 잡기
 
-import { ZONES, SEATS, seatIndex, zoneById, mapPieces } from './hall.js';
+import { ZONES, SEATS, seatIndex, zoneById, mapPieces, needsDrag } from './hall.js';
 import { SHOW } from './show.js';
 import { createRng } from './rng.js';
 
@@ -233,7 +233,10 @@ export const PARAMS = Object.freeze({
   //     · 판매 시계 검사(씨앗 200개): 예매율 내려감 0 · VIP 가 늘 먼저 매진 · 일반석만 다 팔리고 VIP 가 남는 순간 0.
   //   알아 둘 것: 1만 판에 한 판쯤 10초 안에 닿는 사람은 지도가 0.5~2초 옛 정보라 연두가 6~8할로 보일 수 있어요(눌러도 같은 0.13%).
   //     더 쉽게 · 어렵게는 grabFlat 만 바꾸면 돼요(같은 시계로 0.15 면 3.6판 · 0.18 이면 3.4~4.2판이었어요). 이선좌 횟수를 줄이려면 endSec 을 당기고 grabFlat 을 올려요.
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.1, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], lingerShare: [0.11, 0.15], startMs: 3000, minPreMs: 4000, abs: { dateGap: 0.5, tailPow: 0.4, endSec: { vip: [42, 50], general: [50, 60] }, pow: { vip: 1.2, general: 1.3 }, heat: { knee: { vip: [7, 8.3], general: [8, 9.3] }, share: [0.9, 0.96] } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [10, 14], luck: 0, grab: 0.05 }, doom: { win: 0 }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [5, 10]], general: [[0, 30], [5, 30]] }, grabFlat: 0.13, grabByWant: [[0.3, 55], [0.45, 50], [0.6, 45], [0.75, 40], [1, 35]], grabByLeft: [[0.02, 0.5], [0.05, 1], [0.1, 4], [0.2, 22], [0.35, 36], [0.5, 46], [0.7, 52], [1, 56]] }),
+  // 12-10 23시 — 오른쪽 구역은 조금 늦게 팔려요(world.dragMs · 사용자: "오른쪽화면은 다른 실제 사람들도 그만큼 땡끼는데 시간이 걸리니 매진속도도 그걸 반영해야해").
+  //   진짜 구역 화면은 배치도가 화면보다 커서 처음엔 왼쪽만 보여요. 오른쪽(1층 H · D1 · D2 · 2층 E1~E4 — hall.needsDrag)은 옆으로 밀어야 보이니
+  //   남들도 그만큼 늦게 닿아요 → 그 구역 자리의 팔리는 시각을 구역마다 0.8~1.6초(끄는 시간) 늦춰요. 매진 시각도 그만큼 늦어요. 다른 구역 · VIP 는 그대로.
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.1, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], lingerShare: [0.11, 0.15], startMs: 3000, minPreMs: 4000, dragMs: [800, 1600], abs: { dateGap: 0.5, tailPow: 0.4, endSec: { vip: [42, 50], general: [50, 60] }, pow: { vip: 1.2, general: 1.3 }, heat: { knee: { vip: [7, 8.3], general: [8, 9.3] }, share: [0.9, 0.96] } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [10, 14], luck: 0, grab: 0.05 }, doom: { win: 0 }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [5, 10]], general: [[0, 30], [5, 30]] }, grabFlat: 0.13, grabByWant: [[0.3, 55], [0.45, 50], [0.6, 45], [0.75, 40], [1, 35]], grabByLeft: [[0.02, 0.5], [0.05, 1], [0.1, 4], [0.2, 22], [0.35, 36], [0.5, 46], [0.7, 52], [1, 56]] }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -360,6 +363,7 @@ let held = []; // 내가 잡은 좌석 [{ dateId, seatId, at, holdUntil }] — 1
 let gateU = null; // 이번 판 '자리 자격' 난수 { vip, general }(0~1) — joinQueue 때 한 번만 뽑아요(winGate)
 let elig = { vip: true, general: true }; // 이번 판에 그 등급 자리를 잡을 수 있나(winGate — 붙는 판)
 let myReact = 1000; // 내 반응(ms) — 좌석 잡힐 확률 식(winTable)에 써요. joinQueue 가 정하고, 맨 뒤로 밀리면 늘어나요
+let lookOn = false; // 둘러보기(12-10 밤 — sim.lookAround): 판매가 멈춰 있고 누른 빈자리는 늘 잡혀요(기록이 안 남는 구경용 판만)
 let deadline = null; // 좌석 선택 제한(8분)이 끝나는 시각 — app.js 가 날짜 화면에 처음 들어갈 때 정해요
 let grabRng = createRng(1);
 let releaseRng = createRng(2);
@@ -843,6 +847,9 @@ function absSchedule(t0) {
     const endGen = openAt + 1000 * endOf(E.general[0], E.general[1]);
     const endVip = openAt + 1000 * endOf(E.vip[0], E.vip[1]);
     const T = { general: S + (endGen - S) * pop, vip: Math.min(S + (endVip - S) * pop, S + (endGen - S) * pop - 4000) };
+    // 처음 화면 밖(오른쪽) 구역은 남들도 옆으로 밀어야 보여서 그만큼 늦게 팔려요(world.dragMs — 구역마다 한 값)
+    const dragLag = new Map();
+    if (Array.isArray(W.dragMs)) for (const z of ZONES) if (DRAG_ZONE.has(z.id)) dragLag.set(z.id, createRng(`${seed}:abs:drag:${z.id}`).range(W.dragMs[0], W.dragMs[1])); // 날짜가 달라도 같은 구역은 같은 값
     for (const g of ['gen', 'vip']) {
       const key = g === 'vip' ? 'vip' : 'general';
       const seq = sellOrder[d][g];
@@ -866,6 +873,7 @@ function absSchedule(t0) {
         // 남은 자리(끝물)가 빠지는 모양 — abs.tailPow: 1보다 크면 처음엔 빨리 · 끝으로 갈수록 천천히(12-08 값 1.6),
         //   1보다 작으면 처음엔 천천히 · 매진이 가까울수록 빨리(12-10 밤 — 늦게 들어온 사람도 구역마다 1할쯤 보이다가 막판에 훅 없어지게)
         else b.first[i] = knee + (T[key] - knee) * ((u - share) / (1 - share)) ** (A.tailPow ?? 1.6);
+        if (dragLag.size) b.first[i] += dragLag.get(SEATS[i].zone) || 0; // 오른쪽 구역: 끄는 시간만큼 늦게
         b.rel[i] = b.back[i] = Infinity;
       }
     }
@@ -977,6 +985,9 @@ function lerpTable(tab, x) {
   return tab[tab.length - 1][1];
 }
 
+/** 구역 화면에 처음 들어갔을 때 안 보이는(옆으로 밀어야 보이는) 구역들 — 그만큼 늦게 팔려요(world.dragMs) */
+const DRAG_ZONE = new Set(ZONES.filter((z) => z.grade !== 'wheel' && needsDrag(z.id)).map((z) => z.id));
+
 /** 좌석 화면 하나가 보여 주는 구역 조각들(hall.mapPieces — 12-10 진짜 좌석 자료부터는 구역 한 칸 = 좌석 화면 하나) · 조각 id → 조각들 */
 const GROUP_PIECES = new Map();
 for (const z of ZONES) if (z.grade !== 'wheel') GROUP_PIECES.set(z.id, mapPieces(z.id));
@@ -1012,6 +1023,8 @@ function winChance(i, dateId = null, t = null) {
 function judge(dateId, i, tapAt, lag, stage = 'tap') {
   const b = book[dateId];
   const decideAt = tapAt + lag;
+  // 둘러보기(sim.lookAround): 판매가 멈춰 있어요 — 팔린 자리는 이선좌, 빈자리는 늘 잡혀요
+  if (lookOn) return soldNow(b, i, tapAt) ? { ok: false, reason: 'sold', soldAt: b.first[i] } : { ok: true, reason: 'ok', soldAt: Infinity };
   // 12-09 밤 사용자 "그냥 좌석 누르면 10% 확률로 잡히도록 해줘"(실제로는 7.4%였어요 — 지도가 몇 초 늦게 바뀌어 연두 칸의 4분의 1이 뒤에서 이미 팔린 자리라
   //   누르면 늘 이선좌였어요). → 연두로 보여서 누른 자리는 뒤에서 팔렸든 아니든 grabFlat%(10%)로 잡혀요. 잡히면 그 사람 대신 내가 — [좌석선택완료]까지(20초)
   //   내 몫으로 비워 둬요(keepFlat). 못 잡으면 그 자리는 팔린 자리예요(이선좌). [좌석선택완료](stage 'grab')는 아래 보통 길(그사이 팔렸나만 봐요).
@@ -1120,6 +1133,7 @@ export const sim = {
     gateU = null;
     elig = { vip: true, general: true };
     deadline = null;
+    lookOn = false;
     buildSales(r.fork('sales'));
     grabRng = r.fork('grab');
     releaseRng = r.fork('release-mine');
@@ -1133,6 +1147,7 @@ export const sim = {
    *  한 판에 한 번. 휠체어석 구역은 빼요. → 풀렸으면 { seats: [좌석 id], until: 다시 팔리는 시각 }, 아니면 null */
   enterZone(dateId, zoneId, t) {
     need();
+    if (lookOn) return null; // 둘러보기: 취소표도 안 풀려요(멈춘 모습 그대로)
     const C = P.cancel;
     const key = `${dateId}:${zoneId}`;
     const fresh = !cancelSeen.includes(key);
@@ -1163,6 +1178,24 @@ export const sim = {
     }
     fullDirty[dateId] = true;
     return { seats, until };
+  },
+
+  /** 둘러보기(12-10 밤 사용자: "내가 안에 들어가서 화면 매진시간 상관없이 볼수있도록 페이지하나 띄워줘봐") — t 때 모습 그대로 판매를 멈춰요.
+   *  아직 안 팔린 자리는 영영 안 팔리고(매진 창 · 취소표 없음), 빈자리를 누르면 늘 잡혀요. 기록이 안 남는 구경용 판(app.js ?look=1)에서만 불러요. */
+  lookAround(t) {
+    need();
+    for (const d of DATE_IDS) {
+      const b = book[d];
+      for (let i = 0; i < N; i++) {
+        if (b.first[i] > t) b.first[i] = Infinity;
+        b.rel[i] = Infinity;
+        b.back[i] = Infinity;
+      }
+      fullDirty[d] = true;
+      saleTimes[d] = Float64Array.from(b.first.filter(Number.isFinite)).sort();
+    }
+    lookOn = true;
+    return true;
   },
 
   /** (시험 · 확인용) 이번 판의 열기(0 = 느긋한 판 · 1 = 뜨거운 판) */

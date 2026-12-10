@@ -100,7 +100,7 @@ export function hasTestParams(loc) {
   const q = paramsOf(loc);
   if (q.get('chaos') === '0') return true;
   if (q.has('fast') && q.get('fast') !== '1') return true;
-  return ['test', 'screen', 'seed', 'diff'].some((k) => q.has(k));
+  return ['test', 'screen', 'seed', 'diff', 'look'].some((k) => q.has(k)); // look = 둘러보기(12-10 밤 — 매진 · 시간 제한 없이 구경만 · 기록 안 남김)
 }
 
 /** 이 판을 순위에 기록하나. 공개 사이트에서 시험용 주소 값이 붙은 판(빨리 감기·렉 끄기 등)은 기록하지 않고 순위만 보여 줘요.
