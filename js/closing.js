@@ -8,7 +8,8 @@
 // 로컬 미리보기는 주소에 ?closed=1 이 있을 때만 켜져요(다른 시험은 그대로 돌게).
 
 // 12-10 18:2x 사용자 "19시부터 띄우자" — 19:30 → 19:00
-export const CLOSED_FROM = Date.parse('2026-12-10T19:00:00+09:00');
+// 12-10 21:2x 사용자 "서버 다시켜줘" — 다시 열어요: 안내 화면 끔(null). 다시 켜려면 시각을 넣어요.
+export const CLOSED_FROM = null;
 export const OPEN_AT = Date.parse('2026-12-10T20:00:00+09:00');
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -53,13 +54,14 @@ export function leftText(ms) {
 //   그 전엔 밑 작은 글로 알려 주고, 20:00 이 되면 반응속도 연습 링크를 숨겨요(새로 열면 주소가 '페이지 없음').
 // 12-10 19:06 사용자 "아니다 7시 55분에 종료된다고 써줘" · "실제로도 7시 55분에 꺼줘 서버도" — 20:00 → 19:55
 //   (안내 카드의 '20:00까지 남은 시간'은 진짜 예매 시각이라 그대로)
-export const SHUT_AT = Date.parse('2026-12-10T19:55:00+09:00');
+// 12-10 21:2x 사용자 "서버 다시켜줘" — 문 닫기 끔(null).
+export const SHUT_AT = null;
 export const CLOSED_FOOT = '연습 사이트는 19:55에 문을 닫아요.';
 export const SHUT_FOOT = '연습 사이트는 문을 닫았어요.';
 
-/** 문을 닫았나(19:55 지났나). */
+/** 문을 닫았나(SHUT_AT 지났나 · null = 안 닫음). */
 export function isShut(now = Date.now(), shutAt = SHUT_AT) {
-  return now >= shutAt;
+  return shutAt != null && Number.isFinite(shutAt) && now >= shutAt;
 }
 
 /** 보라 안내 카드 → { el, tick() } — tick() 이 남은 시간 글을 고쳐요(바뀔 때만). */
