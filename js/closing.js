@@ -51,11 +51,13 @@ export function leftText(ms) {
 
 // 12-10 사용자 "20시에 서버 닫는 거까지 예약" · "3번"(사이트를 아예 내림) — 20:00 에 사이트 · 순위 서버가 같이 닫혀요.
 //   그 전엔 밑 작은 글로 알려 주고, 20:00 이 되면 반응속도 연습 링크를 숨겨요(새로 열면 주소가 '페이지 없음').
-export const SHUT_AT = OPEN_AT;
-export const CLOSED_FOOT = '연습 사이트는 20:00에 문을 닫아요.';
+// 12-10 19:06 사용자 "아니다 7시 55분에 종료된다고 써줘" · "실제로도 7시 55분에 꺼줘 서버도" — 20:00 → 19:55
+//   (안내 카드의 '20:00까지 남은 시간'은 진짜 예매 시각이라 그대로)
+export const SHUT_AT = Date.parse('2026-12-10T19:55:00+09:00');
+export const CLOSED_FOOT = '연습 사이트는 19:55에 문을 닫아요.';
 export const SHUT_FOOT = '연습 사이트는 문을 닫았어요.';
 
-/** 문을 닫았나(20:00 지났나). */
+/** 문을 닫았나(19:55 지났나). */
 export function isShut(now = Date.now(), shutAt = SHUT_AT) {
   return now >= shutAt;
 }
