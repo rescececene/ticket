@@ -1,0 +1,111 @@
+/* 구역 화면(js/screens/zone.js) — 12-10 밤 사용자가 보낸 진짜 구역 화면대로: 회색 바탕 + 도구 줄 + 흰 판 배치도.
+   설계서 docs/real-20261210.md 3번. 옛 규칙(.screen-zone · .zn-*)은 css/seat.css 에 남아 있어요 — 여기 규칙이 뒤에 와서 덮어요.
+   치수는 진짜 사진(1179×2556 = 393×852pt 의 3배)에서 잰 값이에요. */
+
+.screen-zone {
+  padding: 0 0 env(safe-area-inset-bottom);
+  gap: 0;
+  background: #898989;
+}
+
+/* 회색 도구 줄: 띠 없이 회색 바탕 위에 바로. 동그란 ← · ↻ 42pt, 두 칸 단추 높이 42pt, 양옆 20pt, 위 20pt, 색 #373737 */
+.screen-zone .toolbar {
+  min-height: 0;
+  padding: 20px 20px 0;
+  background: transparent;
+}
+
+.screen-zone .toolbar .round {
+  width: 42px;
+  height: 42px;
+  background: #373737;
+  color: #ffffff;
+}
+
+.screen-zone .toolbar .seg {
+  height: 42px;
+  background: #373737;
+}
+
+.screen-zone .toolbar .seg > button {
+  padding: 0 14px; /* 좌석 화면 도구 줄(css/seat.css .st-tool)과 같은 값 — 두 화면을 오갈 때 단추가 움직이지 않게 */
+  font-size: 14px;
+}
+
+/* 두 칸 사이 금: 진짜는 위아래 끝까지 닿는 어두운 금이에요 */
+.screen-zone .toolbar .seg > button + button::before {
+  top: 0;
+  bottom: 0;
+  background: #1f1f1f;
+}
+
+.screen-zone .toolbar .seg > button:active {
+  background: #2a2a2a;
+}
+
+/* 폭이 좁은 폰(360 아래)에서 도구 줄이 넘치지 않게 */
+@media (max-width: 359px) {
+  .screen-zone .toolbar {
+    padding: 16px 12px 0;
+  }
+
+  .screen-zone .toolbar .seg > button {
+    padding: 0 10px;
+    font-size: 13.5px;
+  }
+}
+
+/* 도구 줄 아래 남은 회색 칸. 흰 판은 왼쪽에 붙고, 위 : 아래 빈 칸이 진짜 사진처럼 381 : 721 */
+.screen-zone .zn-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 0;
+}
+
+.screen-zone .zn-stage::before,
+.screen-zone .zn-stage::after {
+  content: "";
+  min-height: 14px;
+}
+
+.screen-zone .zn-stage::before {
+  flex: 381 1 0;
+}
+
+.screen-zone .zn-stage::after {
+  flex: 721 1 0;
+}
+
+/* 흰 네모 판: 폭 90%(1063/1179) · 진짜 그림과 같은 가로세로 비(1063 : 975). 배치도는 그 안 가운데 */
+.screen-zone .zn-board {
+  flex: none;
+  width: 90.16%;
+  aspect-ratio: 1063 / 975;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 4px;
+  background: #ffffff;
+}
+
+.screen-zone .zn-board .hall-map {
+  display: block;
+  width: 100%;
+  height: 100%;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.screen-zone .hall-zone {
+  cursor: pointer;
+  outline: none;
+  transition: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.screen-zone .hall-zone:focus-visible polygon {
+  stroke: #111111;
+  stroke-width: 3;
+}

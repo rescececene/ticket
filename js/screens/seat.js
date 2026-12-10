@@ -1,9 +1,13 @@
-// 좌석 배치도 — 설계서 ★★ ④ 그대로(흰 바탕).
-//   회색 도구 줄: 왼쪽 동그란 ← · 가운데 [잔여좌석보기 | 좌석가격보기] · 오른쪽 동그란 ↻
-//   "* F1 구역의 좌석 배치도 입니다." → 왼쪽 "F1구역 1열" 줄 이름 + 작은 네모 칸(살 수 있는 자리 연두 · 팔린 자리 옅은 회색), 통로 간격, 가로 밀기
+// 좌석 배치도 — 12-10 밤 진짜 예매 화면대로(설계서 docs/real-20261210.md 4번): 회색 바탕 위 흰 판.
+//   도구 줄(회색 #898989 위 짙은 단추): 왼쪽 동그란 ← · 가운데 [잔여좌석보기 | 좌석가격보기] · 오른쪽 동그란 ↻
+//   그 아래는 전부 회색(#898989). 왼쪽 위에 붙은 흰 판 하나(폭 = 가장 긴 줄 + 오른쪽 38px · 높이 = 줄 + 아래 여백) — 화면보다 넓은 구역은 회색 칸째 가로로 밀어서 봐요.
+//   판 안: "* 201 구역의 좌석 배치도 입니다."(* 빨강 · '201 구역' 파랑 — 구역 번호 grid.code, 옛 hall 이면 구역 이름) →
+//     왼쪽 "A1구역 1열" 줄 이름 + 12px 네모 칸(가로 14px 마다 · 줄 20px 마다 · 살 수 있는 자리 연두 · 팔린 자리 아주 옅은 회색 #f3f3f3).
+//     칸은 12px 로 작지만 누르는 넓이는 14×20(칸 사이 빈틈까지)이에요. 한 줄이 두 덩어리면 사이 칸이 비고, gap 줄 앞엔 빈 줄 하나.
 //   오른쪽 아래 청록 "원하는 좌석이 없다면? ▷" → 다른 구역 선택 / 자동배정
 //   연두 칸을 누르면 선택 표시 + 아래 띠가 올라와요: 왼쪽 '총 1매' · 오른쪽 [티켓가격선택](이걸 눌러야 넘어가요). 1인 1매라 한 자리만.
 //   (12-10 밤 사용자가 진짜 예매 해 보고: "좌석 누르면 좌측 하단에 총 1매라고 뜨고 티켓가격선택 이 있는데 이걸 눌러야 해" — 예전 띠는 좌석 이름·등급·가격 + [좌석선택완료])
+//   (같은 밤 "티켓 좌석은 10%정도만 남아있고, 실제 좌석 보여줄게" + 진짜 좌석 화면 30장 — 예전엔 흰 바탕에 20px 칸 · 'F1 구역')
 // 시험 계약: 좌석마다 [data-test="seat"][data-seat="F1-2-5"][data-sold="0|1"](화면에 보이는 대로), 고른 좌석엔 [data-mine="1"],
 //   [data-test="next"][data-quick="1"] 티켓가격선택(고르기 전엔 .is-off · 띠 없음), [data-test="seat-count"] '총 1매', [data-test="back"] ← 구역 다시 고르기 → 'zone',
 //   [data-test="map-refresh"] ↻, [data-test="left-view"] 잔여좌석보기, [data-test="price-view"] 좌석가격보기,
@@ -35,10 +39,10 @@
 // 기록: ctx.bump('tries') 시도, ctx.bump('missed') 놓침, ctx.lag('sold', 0, 1) 이선좌 횟수, 들어왔는데 빈자리가 없으면 session.log.zone.empty += 1,
 //   자리를 잡으면 session.heldAt = 잡은 시각(흉내 시각 ms).
 
-const CELL = 20; // 칸 크기(px)
-const GAP = 4; // 칸 사이
-const AISLE = 12; // 통로 더 띄우기
-const PITCH = CELL + GAP;
+const CELL = 12; // 보이는 칸 크기(px) — 진짜 화면 그대로
+const GAP = 2; // 칸 사이
+const AISLE = 8; // 통로 더 띄우기(옛 hall 만 — 새 hall 은 통로 대신 빈 칸이라 aisles 가 늘 비어 있어요)
+const PITCH = CELL + GAP; // 가로 14px 마다 한 칸(누르는 넓이도 이만큼 — 줄은 20px 마다, css/seat.css)
 const STEADY_MS = 10000; // 이만큼 넘게 남아 있을 자리가 하나도 없으면 진짜 매진(몇 초짜리 풀린 표는 안 쳐요) — 진짜 매진이면 기다리지 않고 바로 "매진되었습니다."
 const MASH_MS = 80; // 좌석 광클 벌(한 번에) — 최대 두 번까지(0.16초). 예전 0.35초 × 4번은 좌석 늦음(0.06~0.13초)의 몇 배였어요(12-05 검수 A4-2)
 const MASH_KEEP_MS = 400; // 고른 지 이만큼 안에 같은 칸을 또 누르면 광클로 보고 풀지 않아요(12-05 검수 A6-1)
@@ -79,13 +83,14 @@ export default {
     const tool = ui.toolbar(back, segs.el, refresh);
     tool.classList.add('st-tool');
 
-    // ── 안내 한 줄
-    const zoneName = grid.wheel ? `${grid.group} 구역 휠체어석` : `${grid.group} 구역`;
+    // ── 판 머리글: "* 201 구역의 좌석 배치도 입니다." — 진짜 구역 번호(grid.code)를 써요. 옛 hall 엔 code 가 없어서 구역 이름으로.
+    const zoneName = grid.wheel ? `${grid.group} 구역 휠체어석` : `${grid.code || grid.group} 구역`;
     const notice = h('p', { class: 'st-notice' }, h('span', { class: 'st-star' }, '*'), ' ', h('b', zoneName), '의 좌석 배치도 입니다.');
 
     // ── 좌석 격자
     const aisleBefore = (col) => grid.aisles.filter((a) => col >= a).length;
-    const width = grid.cols * PITCH - GAP + grid.aisles.length * AISLE;
+    // 줄 폭 = 칸 수 × 14px(칸마다 14px 자리 가운데에 12px 네모 — 양옆 1px 씩이 빈틈이자 누르는 넓이)
+    const width = grid.cols * PITCH + grid.aisles.length * AISLE;
     const gridEl = h('div', { class: 'st-grid', role: 'group', 'aria-label': `${zoneName} 좌석` });
     for (const r of grid.rows) {
       const label = grid.wheel ? `휠체어석 ${r.row}열` : `${grid.group}구역 ${r.row}열`;
@@ -98,7 +103,7 @@ export default {
           'data-seat': seat.id,
           'data-sold': '0',
           'aria-label': `${label} ${seat.num}번`,
-          style: { left: `${seat.col * PITCH + aisleBefore(seat.col) * AISLE}px` },
+          style: { left: `${seat.col * PITCH + aisleBefore(seat.col) * AISLE + GAP / 2}px` },
         });
         cells.set(seat.id, b);
         box.append(b);
@@ -107,7 +112,9 @@ export default {
       rowEls.push(row);
       gridEl.append(row);
     }
-    const scroller = h('div', { class: 'st-scroll' }, gridEl);
+    // 회색 칸(가로로 밀려요) 안에 흰 판 하나 — 판 폭 · 높이는 내용이 정해요(css/seat.css .st-board)
+    const board = h('div', { class: 'st-board' }, notice, gridEl);
+    const scroller = h('div', { class: 'st-scroll' }, board);
 
     // ── 원하는 좌석이 없다면? / 아래 띠(고르면 올라와요)
     const more = ui.floatPill('원하는 좌석이 없다면?', { test: 'more' });
@@ -117,7 +124,7 @@ export default {
     const info = h('p', { class: 'st-count', 'data-test': 'seat-count' }, '총 ', count, '매'); // 1인 1매라 늘 1
     let sheet = null; // 아래 띠(ui.dock) — 고를 때마다 새로 붙여서 띠 높이가 알약 자리에 반영돼요
 
-    el.append(tool, notice, scroller, more);
+    el.append(tool, scroller, more);
 
     // ── 그리기
     const isSoldShown = (id, st) => known.has(id) || st.sold;
