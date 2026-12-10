@@ -495,6 +495,14 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
+.cl-links {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+.cl-links .cl-link {
+  align-self: auto;
+}
 .cl-foot {
   margin: 10px 0 0;
   text-align: center;

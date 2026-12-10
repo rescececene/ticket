@@ -69,11 +69,13 @@ const PC_TEXT = ['PC에서는 예매할 수 없습니다.', '모바일에서 이
 // 반응속도 연습 PC 창 글(PRACTICE_PC_TEXT)은 device.js 에 있어요 — 반응속도 화면(react.js)도 같은 글을 써요
 
 /** 진짜 예매 안내 화면(js/closing.js) — 포스터 · 공연 이름 · 기간 · 장소는 그대로, 그 밑에 보라 안내 카드(20:00까지 남은 시간)와
- *  '반응속도 연습' 글 링크 하나(12-10 사용자: "반응속도 기록판 보기 대신 반응속도 연습만 가능하게 링크"). 실전 모드는 못 시작해요. */
+ *  '반응속도 연습' 글 링크 하나(12-10 사용자: "반응속도 기록판 보기 대신 반응속도 연습만 가능하게 링크").
+ *  12-10 18:2x 사용자 "반응속도연습 왼쪽에 실전연습도 링크해놔주자 8시까지는" — 그 왼쪽에 '실전 연습'(20:00 문 닫을 때 둘 다 숨김). */
 function mountClosed(el, ctx, period) {
   const { h, svg, show } = ctx;
   const card = closingCard(h);
   const foot = h('p', { class: 'cl-foot', 'data-test': 'closing-foot' }, CLOSED_FOOT);
+  const real = h('button', { type: 'button', class: 'cl-link', 'data-test': 'start' }, '실전 연습');
   const practice = h(
     'button',
     {
@@ -83,6 +85,7 @@ function mountClosed(el, ctx, period) {
     },
     '반응속도 연습',
   );
+  const links = h('div', { class: 'cl-links' }, real, practice);
   el.append(
     h('div', { class: 'hm-hero' }, bloom(svg, { shade: 'bottom' }), posterTitle(h, show)),
     h(
@@ -91,17 +94,17 @@ function mountClosed(el, ctx, period) {
       h('h1', { class: 'hm-title' }, show.title),
       h('dl', { class: 'hm-meta' }, h('dt', '공연기간'), h('dd', period), h('dt', '공연장소'), h('dd', show.venue)),
       card.el,
-      practice,
+      links,
       foot,
     ),
   );
-  // 20:00(문 닫음)이 되면 반응속도 연습 링크를 숨기고 밑 글을 바꿔요
+  // 20:00(문 닫음)이 되면 실전 연습 · 반응속도 연습 링크를 숨기고 밑 글을 바꿔요
   let shut = false;
   const shutNow = () => {
     if (shut || !isShut()) return;
     shut = true;
-    practice.hidden = true;
-    practice.style.display = 'none';
+    links.hidden = true;
+    links.style.display = 'none';
     foot.textContent = SHUT_FOOT;
   };
   shutNow();
@@ -123,6 +126,21 @@ function mountClosed(el, ctx, period) {
     }
     started = true;
     humanGate(ctx, () => ctx.go('react'));
+  });
+  // 실전 연습 — 보통 처음 화면의 [실전 모드 시작]과 똑같이(PC 막기 · 사람 확인 · 순위표 시작 알림 → 공연 상세)
+  loadBoard();
+  ctx.on(real, 'click', () => {
+    if (started || shut) return;
+    const localTest = !!ctx.params.test && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+    if (!isPhoneLike(navigator, { skipGpu: localTest })) {
+      ctx.alert(PC_TEXT, { title: '예매 불가' });
+      return;
+    }
+    started = true;
+    humanGate(ctx, () => {
+      startBoardRun();
+      ctx.begin();
+    });
   });
 }
 

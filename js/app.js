@@ -33,7 +33,7 @@ import { sim } from './sim.js';
 import { chaos } from './chaos.js';
 import { store } from './store.js';
 import { checkBuild } from './build.js';
-import { isClosed } from './closing.js';
+import { isShut } from './closing.js';
 import { human, HUMAN_KEY, HUMAN_SRC } from './human.js';
 import { API, RECORD } from './board.js';
 import { isPhoneLike } from './device.js';
@@ -159,8 +159,9 @@ function setupRun({ diff = runDiff(), openAt = null, seed = null, endSec = null 
 /** 처음 화면의 [연습 시작]: 새 판(지옥 · 1장 · 누른 때부터 10초 뒤 오픈)을 만들고 공연 상세(오픈 대기) 화면으로.
  *  예전처럼 { diff, openMode, hhmm, count } 를 넘겨도 무시해요(고정). */
 function begin() {
-  // 진짜 예매 안내가 켜져 있으면(js/closing.js) 실전 모드는 시작하지 않고 처음 화면(안내 카드)으로
-  if (isClosed()) return go('home');
+  // 20:00 문 닫은 뒤(js/closing.js isShut)엔 실전 모드를 시작하지 않고 처음 화면(안내 카드)으로
+  // (12-10 사용자 "실전연습도 링크해놔주자 8시까지는" — 19:30~20:00 안내 화면에서도 실전 연습은 돼요)
+  if (isShut()) return go('home');
   setupRun({ diff: runDiff() });
   return go('open');
 }

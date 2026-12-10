@@ -7,7 +7,8 @@
 // 남은 시간은 폰 시계(Date.now()) 기준이에요 — 서버 시각을 부르면 오래 띄워 둔 화면마다 순위 서버를 불러 하루 한도를 써요.
 // 로컬 미리보기는 주소에 ?closed=1 이 있을 때만 켜져요(다른 시험은 그대로 돌게).
 
-export const CLOSED_FROM = Date.parse('2026-12-10T19:30:00+09:00');
+// 12-10 18:2x 사용자 "19시부터 띄우자" — 19:30 → 19:00
+export const CLOSED_FROM = Date.parse('2026-12-10T19:00:00+09:00');
 export const OPEN_AT = Date.parse('2026-12-10T20:00:00+09:00');
 
 const pad = (n) => String(n).padStart(2, '0');
