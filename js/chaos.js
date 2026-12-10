@@ -262,7 +262,18 @@ const state = {
 };
 
 // ── 작은 도구 ────────────────────────────────────────────────
-const T = () => TUNE[state.diff] || TUNE.hell;
+// 12-10 밤 사용자(진짜 예매 해 보고) "렉은 거의 없더라 렉은없애줘" — 지옥(기본 · 실전 모드)에서 렉을 모두 꺼요.
+//   남기는 것: [예매하기] 정각 뒤 0~1초 무작위 열림(unlock — 렉이 아니라 진짜 앱 모습, 같은 날 사용자 요청) ·
+//   좌석 지도 · 남은 자리 숫자가 몇 초 옛 정보(stale · count — 이선좌가 나는 까닭) · 대기 숫자를 받는 간격(queueTick).
+//   결제 처리 · ↻ 불러오기는 아주 짧게만(0.2~0.7초 — 덮개가 번쩍이지 않게).
+const NO_LAG = Object.freeze({
+  book: [], bookIgnore: 0, tap: [], grid: [], mash: [], mashCap: 0, ignore: 0, freezeTap: 0, freezeAfter: 0,
+  soft: [], load: 0, relapse: 0, fill: 0, white: [], reload: [], busy: 0, busyAuto: 0, busyAgain: 0, payError: 0,
+  paintMs: [], queueStall: 0, react: [], seat: [], confirm: [], entryStall: 0, entryLoad: 0,
+  pay: [[1, 300, 700]], refresh: [[1, 200, 400]],
+});
+const HELL_NO_LAG = Object.freeze({ ...TUNE.hell, ...NO_LAG });
+const T = () => (state.diff === 'hell' || !TUNE[state.diff] ? HELL_NO_LAG : TUNE[state.diff]);
 const rnd = () => (state.rng ? state.rng.next() : Math.random());
 const between = (lo, hi) => lo + (hi - lo) * rnd();
 const pickOne = (list) => list[Math.floor(rnd() * list.length) % list.length];
