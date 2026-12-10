@@ -48,7 +48,16 @@ export function leftText(ms) {
   return hh > 0 ? `${hh}:${pad(mm)}:${pad(ss)}` : `${pad(mm)}:${pad(ss)}`;
 }
 
-export const CLOSED_FOOT = '실전 모드는 잠시 닫혀 있어요.';
+// 12-10 사용자 "20시에 서버 닫는 거까지 예약" · "3번"(사이트를 아예 내림) — 20:00 에 사이트 · 순위 서버가 같이 닫혀요.
+//   그 전엔 밑 작은 글로 알려 주고, 20:00 이 되면 반응속도 연습 링크를 숨겨요(새로 열면 주소가 '페이지 없음').
+export const SHUT_AT = OPEN_AT;
+export const CLOSED_FOOT = '연습 사이트는 20:00에 문을 닫아요.';
+export const SHUT_FOOT = '연습 사이트는 문을 닫았어요.';
+
+/** 문을 닫았나(20:00 지났나). */
+export function isShut(now = Date.now(), shutAt = SHUT_AT) {
+  return now >= shutAt;
+}
 
 /** 보라 안내 카드 → { el, tick() } — tick() 이 남은 시간 글을 고쳐요(바뀔 때만). */
 export function closingCard(h, now = () => Date.now(), openAt = OPEN_AT) {

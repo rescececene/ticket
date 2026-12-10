@@ -11,7 +11,7 @@ import { bloom, posterTitle } from './open.js';
 import { bestParts } from '../resultcard.js';
 import { isPhoneLike, PRACTICE_PC_TEXT } from '../device.js';
 import { human } from '../human.js';
-import { isClosed, msUntilClosed, closingCard, CLOSED_FOOT } from '../closing.js';
+import { isClosed, msUntilClosed, closingCard, isShut, CLOSED_FOOT, SHUT_FOOT } from '../closing.js';
 
 function dots(ymd) {
   return String(ymd || '').replace(/-/g, '.');
@@ -73,6 +73,7 @@ const PC_TEXT = ['PC에서는 예매할 수 없습니다.', '모바일에서 이
 function mountClosed(el, ctx, period) {
   const { h, svg, show } = ctx;
   const card = closingCard(h);
+  const foot = h('p', { class: 'cl-foot', 'data-test': 'closing-foot' }, CLOSED_FOOT);
   const practice = h(
     'button',
     {
@@ -91,18 +92,30 @@ function mountClosed(el, ctx, period) {
       h('dl', { class: 'hm-meta' }, h('dt', '공연기간'), h('dd', period), h('dt', '공연장소'), h('dd', show.venue)),
       card.el,
       practice,
-      h('p', { class: 'cl-foot' }, CLOSED_FOOT),
+      foot,
     ),
   );
+  // 20:00(문 닫음)이 되면 반응속도 연습 링크를 숨기고 밑 글을 바꿔요
+  let shut = false;
+  const shutNow = () => {
+    if (shut || !isShut()) return;
+    shut = true;
+    practice.hidden = true;
+    practice.style.display = 'none';
+    foot.textContent = SHUT_FOOT;
+  };
+  shutNow();
   // 남은 시간: 0.25초마다 보고 글이 바뀔 때만 고쳐요(1초 간격이면 초 경계와 어긋나 한 칸씩 건너뛰어 보여요)
   const id = setInterval(() => {
-    if (ctx.alive()) card.tick();
+    if (!ctx.alive()) return;
+    card.tick();
+    shutNow();
   }, 250);
   ctx.signal.addEventListener('abort', () => clearInterval(id), { once: true });
 
   let started = false;
   ctx.on(practice, 'click', () => {
-    if (started) return;
+    if (started || shut) return;
     const localTest = !!ctx.params.test && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
     if (!isPhoneLike(navigator, { skipGpu: localTest })) {
       ctx.alert(PRACTICE_PC_TEXT, { title: '연습 불가' });
