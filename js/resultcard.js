@@ -408,7 +408,7 @@ const FAST_REACT_MS = 100; // 이보다 빠른 반응이면 '반응을 줄이라
 
 /** 결과 화면 맨 위 '다음엔 이렇게' 한두 줄(해요체). 숫자는 이 판 기록(정리본)에서만 가져와요.
  *  매진: 들어갔을 때 팔린 비율(sum.entrySold) + 이번 정각 반응(반응이 0.2초 안이면 반응 대신 들어간 뒤 날짜 · 보안문자 시간) · 8분 초과: 8분이 언제부터인지 + 가장 오래 머문 화면 ·
- *  성공: 들어간 뒤 손 시간(날짜 · 보안문자 · 좌석 · 결제) · 보안문자를 틀렸으면 마지막으로 틀린 정답과 친 글(sum.captchaMiss). */
+ *  성공: 대기열 통과 뒤 걸린 시간(날짜 · 보안문자 · 좌석 · 결제 — 12-10 사용자: '들어간 뒤 손 시간'이 무슨 말인지 모르겠어 → 이 말로) · 보안문자를 틀렸으면 마지막으로 틀린 정답과 친 글(sum.captchaMiss). */
 export function adviceLines(sum) {
   if (!sum) return [];
   const out = [];
@@ -418,17 +418,17 @@ export function adviceLines(sum) {
     const parts = HAND_PHASES.map((k) => ({ k, ms: tenthMs(sums[k]) })).filter((p) => p.ms > 0);
     if (parts.length) {
       const all = parts.reduce((a, p) => a + p.ms, 0);
-      out.push(`들어간 뒤 손 시간 ${dur(all)}(${parts.map((p) => `${phaseInfo(p.k).label} ${dur(p.ms)}`).join(' · ')})`);
+      out.push(`대기열 통과 뒤 걸린 시간 ${dur(all)}(${parts.map((p) => `${phaseInfo(p.k).label} ${dur(p.ms)}`).join(' · ')})`);
     }
   } else if (sum.reasonKind === 'soldout') {
     const pct = sum.entrySold == null ? 0 : soldPct(sum.entrySold);
     const react = sum.open && sum.open.reactMs != null ? sec3(sum.open.reactMs) : null;
     const first = pct > 0 ? `들어갔을 때 이미 ${pct}%가 팔려 있었어요. ` : '';
-    // 반응이 0.1초 안인데 매진이면 승부는 반응이 아니라 들어간 뒤 손 시간이에요(12-08 저녁: 자리 대부분이 오픈 30~35초에 나가서 반응이 0.1초 안이어도 3판 중 2판은 놓쳐요)
+    // 반응이 0.1초 안인데 매진이면 승부는 반응이 아니라 대기열 통과 뒤 걸린 시간이에요(12-08 저녁: 자리 대부분이 오픈 30~35초에 나가서 반응이 0.1초 안이어도 3판 중 2판은 놓쳐요)
     const fast = react && Number(sum.open.reactMs) < FAST_REACT_MS;
     if (fast) {
       const hand = tenthMs(sums.date) + tenthMs(sums.captcha);
-      out.push(`${first}반응(${react})은 빨랐으니 ${hand > 0 ? `날짜 · 보안문자(이번 ${dur(hand)})를` : '들어간 뒤 손 시간을'} 줄이는 게 가장 커요.`);
+      out.push(`${first}반응(${react})은 빨랐으니 대기열 통과 뒤 ${hand > 0 ? `날짜 · 보안문자(이번 ${dur(hand)})를` : '날짜 · 보안문자를'} 더 빨리 넘기는 게 가장 커요.`);
     } else out.push(`${first}정각 반응${react ? `(이번 ${react})` : ''}을 줄이는 게 가장 커요.`);
   } else if (sum.reasonKind === 'timeout') {
     // 실패 이유 줄('좌석 선택 시간 8분이 지났어요')을 되풀이하지 않고, 8분이 언제부터인지와 가장 오래 머문 화면을 알려 줘요
