@@ -111,8 +111,8 @@ export default {
       map.append(svg('polygon', { points: hall.pointsAttr(hall.STAGE.poly), class: 'rs-map-stage' }));
       map.append(svg('text', { x: hall.STAGE.cx, y: hall.STAGE.cy + 14, class: 'rs-map-stage-text', 'text-anchor': 'middle' }, 'STAGE'));
       for (const z of hall.ZONES) {
-        const cls = z.id === sum.seat.zone.id ? 'is-mine' : z.group === sum.seat.zone.group ? 'is-group' : '';
-        map.append(svg('polygon', { points: hall.pointsAttr(z.poly), class: `rs-map-zone ${cls}` }));
+        const cls = z.id === sum.seat.zone.id ? 'is-mine' : ''; // 내 구역만(12-10: 구역 한 칸 = 좌석 화면 하나 — 1층 C1 을 잡았는데 2층 C1 까지 칠하지 않아요)
+        for (const piece of z.polys || [z.poly]) map.append(svg('polygon', { points: hall.pointsAttr(piece), class: `rs-map-zone ${cls}` }));
       }
       const pos = hall.seatById(sum.seat.id);
       if (pos) map.append(svg('circle', { cx: pos.x, cy: pos.y, r: 12, class: 'rs-map-dot' }));

@@ -1,4 +1,8 @@
-// 순위 칸 화면 — 결과 화면 안에 '전체' 순위표 하나를 그려요(11-28 사용자 "오늘 순위 없애고 전체 순위로 통일" — 탭 없음).
+// 순위 칸 화면 — 결과 화면 안에 '전체' 순위표 하나를 그려요(11-28 사용자 "오늘 순위 없애고 전체 순위로 통일" — 오늘 · 전체 탭 없음).
+// 12-10 밤 사용자 "이 업데이트 이후 기록은 일반예매 기록으로 올려주고 기존 기록은 선예매 기록으로 남겨줘 기본 활성화는 일반예매로 되도록"
+//   → 맨 위에 탭 둘 [일반예매] [선예매]. 처음엔 늘 일반예매(다시 열어도). 일반예매 = 지금까지 순위 칸 그대로.
+//   선예매 = 지난 기록(GET /board?…&era=pre)의 전체 순위 — 처음 누를 때 한 번만 받아서 이 칸이 떠 있는 동안 기억해요(탭을 오가도 다시 안 불러요).
+//   선예매 탭은 보기만 해요: 이번 판 등수 · [이름 바꾸기]는 일반예매 탭에만 있어요.
 // 서버와 주고받기(기록 보내기 · 이름 보내기 · 다시 불러오기)는 js/board.js 몫이고, 여기는 그리기와 이름 입력만 해요.
 // css/board.css 는 이 모듈이 처음 불릴 때 스스로 한 번만 붙여요(index.html 을 안 고쳐도 돼요).
 //
@@ -19,6 +23,9 @@
 //                 false · null · 오류 · {saved:false} 면 입력칸을 그대로 두고 "이름을 바꾸지 못했어요"를 보여 줘요.
 //         onRetry () => Promise<새 서버 답 | null>   [다시 시도]. 없으면 버튼 없이 글만 보여 줘요.
 //         rows    접힌 상태에서 보일 줄 수(기본 10). 나머지는 [○명 더 보기]
+//         onEra   (era) => Promise<GET /board?…&era=pre 답 | null>   [선예매] 탭을 처음 누를 때(와 그 탭의 [다시 시도]). era 는 'pre'.
+//                 없으면 js/board.js 의 fetchBoard({ era: 'pre' }) 를 스스로 불러요(결과 화면을 안 고쳐도 돼요).
+//         eras    false 면 탭 없이 예전처럼 순위표 하나만 그려요
 //   돌려줌 { el, update(data), destroy() }  — update 에도 Promise 를 넘길 수 있어요.
 //   board.js 와 붙이는 예:
 //     const data = board.finishRun(board.resultFromState(session));   // Promise<순위 data | null>
@@ -26,6 +33,8 @@
 // 시험 계약(data-test): board · board-head · board-note · board-rate · board-row(data-me="1|0", data-rank) ·
 //   board-pin · board-rename · board-nick-input · board-nick-save · board-nick-cancel · board-nick-hint · board-more ·
 //   board-empty · board-msg · board-loading · board-error · board-retry · board-badge(이름 오른쪽 노란 'admin')
+//   탭: era-gen(일반예매) · era-pre(선예매) — 켜진 쪽이 aria-pressed="true". 순위 칸 [data-test="board"] 에 data-era="gen|pre".
+//   선예매 탭 안도 같은 이름(board-head · board-rate · board-row · board-pin · board-more · board-empty · board-loading · board-error · board-retry)을 써요.
 // 주인 폰 표시: 줄의 badge === 'admin' 이면 이름 바로 오른쪽에 작은 노란 'admin'. 내 줄(me)은 data 맨 위 badge(또는 me.badge)나
 //   이 기기에 저장된 localStorage 'tp-badge'(board.js 가 붙이기에 성공하면 적어요)가 'admin' 이어도 붙여요.
 
@@ -63,6 +72,19 @@ function ensureCss() {
   return cssReady;
 }
 if (typeof document !== 'undefined') ensureCss(); // import 되자마자 받기 시작해요(서버 답을 기다리는 동안 같이)
+
+/* ───────── 선예매 판 받기(화면이 onEra 를 안 넘겼을 때) ─────────
+ * js/board.js 를 그때 가서 불러요(index.html importmap 이 같은 ?v= 를 붙여 줘서 결과 화면이 쓰는 것과 같은 파일이에요). */
+let boardMod = null;
+function fetchEraSelf(era) {
+  if (!boardMod) {
+    boardMod = import('./board.js').catch(() => {
+      boardMod = null; // 못 불러왔으면 [다시 시도] 때 다시 해 봐요
+      return null;
+    });
+  }
+  return boardMod.then((b) => (b && typeof b.fetchBoard === 'function' ? b.fetchBoard({ era }) : null));
+}
 
 /* ───────── 작은 도구 ───────── */
 function h(tag, attrs, ...kids) {
@@ -239,11 +261,17 @@ export function mountBoard(el, data, opts = {}) {
     edit: null, // { value, err, busy }
     msg: '',
     nick: nickText(o.nick),
+    era: 'gen', // 켜진 탭 — 처음엔 늘 일반예매('gen'), 누르면 선예매('pre')
+    pre: { phase: 'idle', d: null }, // 선예매 판: idle(아직 안 받음) · loading · ready · error — 한 번 받으면 이 칸이 떠 있는 동안 기억해요
+    openPre: false, // 선예매 탭의 [더 보기] 펼침
   };
+  const useEras = o.eras !== false;
+  const fetchEra = typeof o.onEra === 'function' ? o.onEra : fetchEraSelf;
   let alive = true;
   let token = 0;
+  let preToken = 0;
 
-  const root = h('section', { class: 'bd', 'data-test': 'board', 'aria-label': '순위' });
+  const root = h('section', { class: 'bd', 'data-test': 'board', 'data-era': 'gen', 'aria-label': '순위' });
   root.style.visibility = 'hidden'; // 모양(CSS)이 오기 전 맨 글자가 번쩍이지 않게
   ensureCss().then(() => {
     root.style.visibility = '';
@@ -259,9 +287,12 @@ export function mountBoard(el, data, opts = {}) {
   // 이번 판 기록이 안 남았어도 이름은 바꿀 수 있어요(board.js 가 이 기기에 저장 → 다음 판부터 그 이름)
   const canRename = () => typeof o.onNick === 'function' && !!st.d;
   // [이름 바꾸기]: 서버(11-28)가 그 판 + 오늘 최고 + 전체 최고 판(다른 날 기록이어도) 이름을 같이 바꿔서 전체 목록 내 줄도 새 이름이에요
-  const renameHere = () => canRename();
+  // 선예매 탭은 보기만 해요(이름 바꾸기는 일반예매 탭에서)
+  const renameHere = () => canRename() && st.era === 'gen';
+  /** 지금 켜진 탭의 판 */
+  const curD = () => (st.era === 'pre' ? st.pre.d : st.d);
   // 내가 주인 폰인가: 서버 답(맨 위 badge · me.badge) 또는 이 기기에 저장된 'tp-badge'
-  const meAdmin = () => (!!st.d && st.d.badge === 'admin') || localAdmin();
+  const meAdmin = () => (!!curD() && curD().badge === 'admin') || localAdmin();
 
   function set(next, minWait = 0) {
     const my = ++token;
@@ -305,6 +336,18 @@ export function mountBoard(el, data, opts = {}) {
     return { parts: [people], note };
   }
 
+  /* 선예매 탭 맨 위 한 줄 — 선예매 때 내 최고 기록 자리(있으면), 없으면 그때 성공한 사람 수. 이번 판 이야기는 안 해요(이번 판은 일반예매 기록) */
+  function headlinePre(d) {
+    const a = d.all;
+    const okN = a.of ?? 0;
+    if (a.me) {
+      const parts = [`선예매 ${n0(Math.max(okN, a.me.rank))}명 중 ${n0(a.me.rank)}등`, `실제 ${dur(a.me.ms)}`];
+      if (a.me.total != null) parts.push({ text: `전체 ${dur(a.me.total)}`, cls: 'is-sub' });
+      return { parts, note: '' };
+    }
+    return { parts: [`선예매 때 성공한 사람 ${n0(okN)}명`], note: '' };
+  }
+
   /** 조각들을 한 줄 글로: 조각마다 줄이 안 바뀌고(nowrap), 구분 점 '·'는 다음 조각 맨 앞에 붙어요 —
    *  좁은 폰에서 줄이 바뀌어도 점이 줄 끝에 홀로 남지 않아요(12-05 검수). 조각 사이 빈칸에서만 줄이 바뀌어요. */
   function joinParts(el, parts, partCls) {
@@ -317,12 +360,12 @@ export function mountBoard(el, data, opts = {}) {
     return el;
   }
 
-  /* 예매 성공률 한 줄 — "전체 예매 성공률 35% · 도전 268번 · 성공 95번" */
-  function rateEl(d) {
+  /* 예매 성공률 한 줄 — "전체 예매 성공률 35% · 도전 268번 · 성공 95번" (선예매 탭은 그 판의 전체 숫자로 "선예매 성공률 …") */
+  function rateEl(d, pre = false) {
     const tl = d.all.tally;
     if (!tl) return null;
     const pct = tl.tries > 0 ? `${Math.round((tl.okRuns / tl.tries) * 100)}%` : '–';
-    const main = [document.createTextNode('전체 예매 성공률 '), h('b', null, pct)];
+    const main = [document.createTextNode(pre ? '선예매 성공률 ' : '전체 예매 성공률 '), h('b', null, pct)];
     return joinParts(h('p', { class: 'bd-rate', 'data-test': 'board-rate' }), [{ text: main, cls: 'bd-rate-main' }, `도전 ${n0(tl.tries)}번`, `성공 ${n0(tl.okRuns)}번`], 'bd-rate-part');
   }
 
@@ -425,48 +468,55 @@ export function mountBoard(el, data, opts = {}) {
     );
   }
 
-  function build() {
-    if (st.phase === 'loading') {
-      return [
-        h(
-          'div',
-          { class: 'bd-state', 'data-test': 'board-loading', role: 'status' },
-          h('span', { class: 'bd-spin', 'aria-hidden': 'true' }),
-          h('span', { class: 'bd-state-sub' }, '순위를 불러오고 있어요'),
-        ),
-      ];
-    }
-    if (st.phase === 'error') {
-      return [
-        h(
-          'div',
-          { class: 'bd-state', 'data-test': 'board-error', role: 'alert' },
-          h('p', { class: 'bd-state-text' }, '순위를 불러오지 못했어요'),
-          typeof o.onRetry === 'function' ? h('button', { type: 'button', class: 'bd-btn bd-retry', 'data-test': 'board-retry', onclick: retry }, '다시 시도') : null,
-        ),
-      ];
-    }
-    const d = st.d;
-    const hl = headline(d);
+  /* 맨 위 탭 둘 — [일반예매] [선예매]. 켜진 쪽이 aria-pressed="true"(밑줄 · 굵은 글씨). 불러오는 중 · 못 불러옴일 때도 보여요. */
+  function tabsEl() {
+    if (!useEras) return null;
+    const tab = (era, label) =>
+      h('button', { type: 'button', class: 'bd-tab', 'data-test': `era-${era}`, 'aria-pressed': String(st.era === era), onclick: () => pickEra(era) }, label);
+    return h('div', { class: 'bd-tabs bd-eras', role: 'group', 'aria-label': '기록 고르기' }, tab('gen', '일반예매'), tab('pre', '선예매'));
+  }
+
+  function loadingEl() {
+    return h(
+      'div',
+      { class: 'bd-state', 'data-test': 'board-loading', role: 'status' },
+      h('span', { class: 'bd-spin', 'aria-hidden': 'true' }),
+      h('span', { class: 'bd-state-sub' }, '순위를 불러오고 있어요'),
+    );
+  }
+
+  function errorEl(text, canRetry) {
+    return h(
+      'div',
+      { class: 'bd-state', 'data-test': 'board-error', role: 'alert' },
+      h('p', { class: 'bd-state-text' }, text),
+      canRetry ? h('button', { type: 'button', class: 'bd-btn bd-retry', 'data-test': 'board-retry', onclick: retry }, '다시 시도') : null,
+    );
+  }
+
+  /** 순위표 한 벌(맨 위 한 줄 · 성공률 줄 · 목록 · 더 보기 · 내 줄) — pre 면 선예매 판 */
+  function readyEls(d, pre) {
+    const hl = pre ? headlinePre(d) : headline(d);
     // 조각마다 줄이 안 바뀌고, 점은 다음 조각 맨 앞('· 실제 36.8초') — 좁은 폰에서도 줄 끝에 점만 남지 않아요(12-05 검수)
     const head = joinParts(h('h2', { class: 'bd-head', 'data-test': 'board-head' }), hl.parts, 'bd-head-part');
 
     const all = d.all.rows;
-    const view = st.open ? all : all.slice(0, shown);
+    const open = pre ? st.openPre : st.open;
+    const view = open ? all : all.slice(0, shown);
     const panel = h('div', { class: 'bd-panel', id: 'bd-panel' });
-    const rate = rateEl(d);
+    const rate = rateEl(d, pre);
     if (rate) panel.append(rate);
     if (all.length) {
-      panel.append(h('ol', { class: 'bd-list', 'aria-label': '전체 순위' }, view.map(rowEl)));
+      panel.append(h('ol', { class: 'bd-list', 'aria-label': pre ? '선예매 전체 순위' : '전체 순위' }, view.map(rowEl)));
     } else {
-      panel.append(h('p', { class: 'bd-empty', 'data-test': 'board-empty' }, '아직 성공한 사람이 없어요.'));
+      panel.append(h('p', { class: 'bd-empty', 'data-test': 'board-empty' }, pre ? '선예매 때 성공한 사람이 없어요.' : '아직 성공한 사람이 없어요.'));
     }
     if (all.length > shown) {
       panel.append(
         h(
           'button',
-          { type: 'button', class: 'bd-more', 'data-test': 'board-more', 'aria-expanded': String(st.open), onclick: toggleMore },
-          st.open ? '접기' : `${n0(all.length - view.length)}명 더 보기`,
+          { type: 'button', class: 'bd-more', 'data-test': 'board-more', 'aria-expanded': String(open), onclick: toggleMore },
+          open ? '접기' : `${n0(all.length - view.length)}명 더 보기`,
         ),
       );
     }
@@ -479,13 +529,43 @@ export function mountBoard(el, data, opts = {}) {
       head,
       hl.note ? h('p', { class: 'bd-note', 'data-test': 'board-note' }, hl.note) : null,
       panel,
-      st.msg ? h('p', { class: 'bd-msg', 'data-test': 'board-msg', role: 'status' }, st.msg) : null,
-    ].filter(Boolean);
+      !pre && st.msg ? h('p', { class: 'bd-msg', 'data-test': 'board-msg', role: 'status' }, st.msg) : null,
+    ];
+  }
+
+  function body() {
+    if (st.era === 'pre') {
+      // 선예매 탭: 그 판의 '전체' 순위만(이번 판 등수 · 이름 바꾸기 없음)
+      if (st.pre.phase === 'ready') return readyEls(st.pre.d, true);
+      if (st.pre.phase === 'error') return [errorEl('선예매 기록을 불러오지 못했어요', true)];
+      return [loadingEl()];
+    }
+    if (st.phase === 'loading') return [loadingEl()];
+    if (st.phase === 'error') return [errorEl('순위를 불러오지 못했어요', typeof o.onRetry === 'function')];
+    return readyEls(st.d, false);
+  }
+
+  function build() {
+    return [tabsEl(), ...body()].filter(Boolean);
   }
 
   function draw(focus = null) {
     if (!alive) return;
+    // 탭 단추에 초점이 있었으면 다시 그린 뒤에도 그 탭에 둬요(키보드 · 읽어 주기)
+    let keepTab = null;
+    try {
+      const act = document.activeElement;
+      const t = act && root.contains(act) ? act.getAttribute('data-test') || '' : '';
+      if (/^era-/.test(t)) keepTab = t;
+    } catch {
+      keepTab = null;
+    }
+    root.setAttribute('data-era', st.era);
     root.replaceChildren(...build());
+    if (keepTab && !focus) {
+      const b = root.querySelector(`[data-test="${keepTab}"]`);
+      if (b) b.focus({ preventScroll: true });
+    }
     if (st.edit && !st.edit.busy) {
       const inp = root.querySelector('[data-test="board-nick-input"]');
       if (inp && focus === 'input') {
@@ -507,14 +587,46 @@ export function mountBoard(el, data, opts = {}) {
 
   /* 하는 일 */
   function toggleMore() {
-    st.open = !st.open;
+    const pre = st.era === 'pre';
+    if (pre) st.openPre = !st.openPre;
+    else st.open = !st.open;
+    const open = pre ? st.openPre : st.open;
     st.edit = null;
     draw();
     const b = root.querySelector('[data-test="board-more"]');
     if (b) {
       b.focus({ preventScroll: true });
-      if (!st.open && typeof b.scrollIntoView === 'function') b.scrollIntoView({ block: 'nearest' });
+      if (!open && typeof b.scrollIntoView === 'function') b.scrollIntoView({ block: 'nearest' });
     }
+  }
+
+  /** 선예매 판 받기 — 처음 누를 때 한 번(그리고 그 탭의 [다시 시도]). 받은 판은 이 칸이 떠 있는 동안 기억해요. */
+  function loadPre(minWait = 0) {
+    const my = ++preToken;
+    st.pre = { phase: 'loading', d: null };
+    let p;
+    try {
+      p = fetchEra('pre');
+    } catch {
+      p = null;
+    }
+    Promise.all([Promise.resolve(p).catch(() => null), sleep(minWait)]).then(([v]) => {
+      if (!alive || my !== preToken) return;
+      const d = normalize(v);
+      st.pre = { phase: d ? 'ready' : 'error', d };
+      if (st.era === 'pre') draw();
+    });
+  }
+
+  /** 탭 누르기 — 같은 탭이면 그대로. 이름을 저장하는 중에는 안 바꿔요(저장 답을 놓치지 않게). */
+  function pickEra(era) {
+    if (!useEras || st.era === era || (st.edit && st.edit.busy)) return;
+    st.era = era === 'pre' ? 'pre' : 'gen';
+    st.edit = null;
+    if (st.era === 'pre' && st.pre.phase === 'idle') loadPre();
+    draw();
+    const b = root.querySelector(`[data-test="era-${st.era}"]`);
+    if (b) b.focus({ preventScroll: true });
   }
 
   function startEdit() {
@@ -577,7 +689,13 @@ export function mountBoard(el, data, opts = {}) {
       const nd = normalize(res);
       if (nd) st.d = nd;
     }
-    if (!localOnly) patchNick(finalNick);
+    if (!localOnly) {
+      patchNick(finalNick);
+      // 서버에 있는 내 이름이 바뀌었어요 → 기억해 둔 선예매 판은 버리고, 다음에 그 탭을 누를 때 한 번 다시 받아요
+      preToken++;
+      st.pre = { phase: 'idle', d: null };
+      st.openPre = false;
+    }
     st.nick = finalNick;
     st.edit = null;
     st.msg =
@@ -590,6 +708,13 @@ export function mountBoard(el, data, opts = {}) {
   }
 
   function retry() {
+    if (st.era === 'pre') {
+      // 선예매 탭의 [다시 시도] — 그 판만 다시 받아요
+      if (st.pre.phase !== 'error') return;
+      loadPre(450);
+      draw();
+      return;
+    }
     if (st.phase !== 'error' || typeof o.onRetry !== 'function') return;
     let p;
     try {

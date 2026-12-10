@@ -110,7 +110,7 @@ function newSession({ diff, seed, openAt }) {
     count: FIXED.count, // 1인 1매(고정)
     createdAt: clock.now(),
     date: null, // 고른 날짜 id '0219' | '0220' | '0221'
-    zone: null, // 지금 보고 있는(마지막으로 고른) 구역 조각 id 'F1', 'B1a' …
+    zone: null, // 지금 보고 있는(마지막으로 고른) 구역 id 'F1', 'B1', 'C1a' …
     seats: [], // 잡은(확보한) 좌석 id ['F1-2-5'] — sim.tryGrab 성공 뒤 좌석 화면이 넣어요(1인 1매라 하나)
     ticket: null, // 대기열 표(sim.joinQueue / joinEnd 가 준 것)
     gate: null, // 한 판 한 번 뽑기 자격(sim.gateState) — 새로고침해도 이어 가요(12-04)

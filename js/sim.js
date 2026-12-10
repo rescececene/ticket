@@ -49,7 +49,7 @@
 //   sim.tryGrab('0219', 'F1-2-5', tapAt, lagMs)          // [좌석선택완료]: 잡기(1인 1매)
 //   sim.autoAssign('0219', ['B1a', 'B1b'], tapAt, lagMs) // 자동배정: 그 구역에서 남은 자리 하나 잡기
 
-import { ZONES, SEATS, seatIndex, zoneById } from './hall.js';
+import { ZONES, SEATS, seatIndex, zoneById, mapPieces } from './hall.js';
 import { SHOW } from './show.js';
 import { createRng } from './rng.js';
 
@@ -210,7 +210,30 @@ export const PARAMS = Object.freeze({
   //   계산(지금 사람들 49판 · 매진 시각 그대로): 끝까지 누르는 버릇(mash) 성공 62%(10판 중 6.2판 · 그 전 17.7%) · 보통(real) 40% · 빨리 떠나는 버릇(shy) 12% —
   //     한 판 이선좌 평균 9.2 · 5.8 · 2번(그 전 14.7번). 반응 칸별(mash): 0.1초 안 80 · 0.1~0.2초 75 · 0.2~0.3초 60 · 0.3~0.5초 39%.
   //     목표 '전체 25% 이하'는 넘어요 — 사용자가 '쉬워져도 됨'을 골랐어요(20%면 mash 79%였어요).
-  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.1, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], lingerShare: [0.03, 0.05], startMs: 10000, minPreMs: 4000, abs: { dateGap: 0.5, endSec: { vip: [50, 60], general: [66, 80] }, pow: { vip: 1.2, general: 1.3 }, heat: { knee: { vip: [27, 31], general: [31, 35] }, share: [0.9, 0.96] } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [10, 14], luck: 0, grab: 0.05 }, doom: { win: 0 }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [5, 10]], general: [[0, 30], [5, 30]] }, grabFlat: 10, grabByWant: [[0.3, 55], [0.45, 50], [0.6, 45], [0.75, 40], [1, 35]], grabByLeft: [[0.02, 0.5], [0.05, 1], [0.1, 4], [0.2, 22], [0.35, 36], [0.5, 46], [0.7, 52], [1, 56]] }),
+  // 12-10 밤 — 극한(진짜 예매를 해 본 사용자: "렉은 거의 없더라 렉은없애줘" · "티켓 좌석은 10%정도만 남아있고" ·
+  //   "난이도 완전 극한으로 만들어줘 자리 10%정도만 남았다고 생각하고"). 목표(docs/real-20261210.md 5번): 누가 들어가도 좌석 화면에 처음 들어간 순간
+  //   그 구역의 연두가 1할 안팎 · 전체 성공 100판 중 3판 안팎(예전 목표 '25% 이하'는 버림). 좌석 자료도 이날 진짜 자료(구역 24개 · 2,764석 + 휠체어 12석)로 바뀌었어요.
+  //   · 렉이 없어지니(js/chaos.js NO_LAG) 사람들이 좌석 화면에 7초쯤 빨리 닿아요(가운데 43 → 36초 · 가장 빠른 판 9~10초 · 빠른 5%는 20초 안).
+  //     그대로 두면(12-09 값) 끝까지 누르는 버릇(mash) 성공이 100판 중 69 → 85판이고, 20초 안에 닿은 사람은 연두가 9할 넘게 보였어요.
+  //   → 판매 시작 startMs 10 → 3초 · 한꺼번에 빠지는 때 knee 일반석 31~35 → 8~9.3초 · VIP 27~31 → 7~8.3초: 오픈 9초면 9할 가까이(87%) 나가요.
+  //     (대기 화면 예매율: 3초까지 0% · 5초 25% · 7초 60% · 9초 87% · 그 뒤 30초 90% · 40초 93% · 50초 98%)
+  //   → 구역마다 끝까지 남는 자리 lingerShare 3~5% → 11~15%(맨 앞 VIP F1 · F2 는 예전처럼 한 칸도 안 남아요 — "좋은 좌석부터 빨리 나가잖아").
+  //   → 끝물 모양 abs.tailPow 1.6 → 0.4: 처음엔 천천히 · 매진이 가까울수록 빨리 — 10초에 닿든 35초에 닿든 구역마다 1할쯤 보여요(40초 넘으면 5% 안팎).
+  //   → 매진 시각 endSec 일반석 66~80 → 50~60초 · VIP 50~60 → 42~50초(잰 값: 19 · 21일 일반석 48~59 · VIP 40~49초 · 20일 일반석 53~65 · VIP 45~54초).
+  //     매진을 그대로 두면(66~80초) 남은 1할을 40초 넘게 누를 수 있어서 한 번 잡힐 확률을 0.07%까지 낮춰야 했고 이선좌가 한 판 평균 48번이었어요.
+  //     더 당기면(36~42초) 0.5%로 되지만 100판 중 36판이 좌석 화면도 못 보고 매진 창이에요 → 가운데를 골랐어요(후보 표: docs/calc-notes-20261210.md).
+  //   → 한 번 눌러 잡힐 확률 grabFlat 10 → 0.13(%) — 숨은 뽑기는 여전히 없어요(연두 칸은 어느 것이든 같은 확률 · 0% 는 아님). 취소표도 같은 확률이에요
+  //     (grabFlat 이 있으면 judge 가 cancel.grab 5% 를 안 써요 — 12-09 부터 그랬어요. 그때는 10% 가 더 커서 티가 안 났어요).
+  //   계산(tests/human_real.mjs --profile mash --jsd 5000 --t123 · 지금 사람들 49판의 대기 순서 × 200번 = 9,800판 · 렉 없음 · 진짜 좌석 자료):
+  //     · 전체 성공 100판 중 3.1판(씨앗을 바꾼 9,800판 2.9판 · 퍼짐을 좁히면 3.4판) — 반응 0.1초 안 4.7 · 0.1~0.2초 4.5 · 0.2~0.3초 2.3 · 0.3~0.5초 0.8 · 0.5초 넘게 0.2판.
+  //       덜 누르는 버릇은 real 1.7 · shy 1.3판. 열기별 3.3 · 3.2 · 2.9 · 날짜별 2.8 · 4.3 · 2.6판(씨앗을 바꾸면 2.9 · 2.9 · 2.8 — 날짜 차이는 흔들림).
+  //     · 처음 본 좌석 화면의 연두: 가운데 9.6% · 5~15% 안 80% · 20% 넘게 0% · 한 칸도 없음 9%(F1 · F2 를 고른 판 + VIP 매진 뒤 + 맨 끝).
+  //       닿은 때별 가운데: 10~30초 11~13% · 30~40초 9.5% · 40~60초 4.8%. 100판 중 12판은 구역 화면에서 바로 매진 창(대기 순서가 늦은 판).
+  //     · 이선좌: 좌석 화면을 본 판 평균 28번(가운데 27 · 열 판 중 한 판은 49번 넘게) · 30번 넘는 판 42%. 좌석 화면 → 매진 창 가운데 20초(5~34초).
+  //     · 판매 시계 검사(씨앗 200개): 예매율 내려감 0 · VIP 가 늘 먼저 매진 · 일반석만 다 팔리고 VIP 가 남는 순간 0.
+  //   알아 둘 것: 1만 판에 한 판쯤 10초 안에 닿는 사람은 지도가 0.5~2초 옛 정보라 연두가 6~8할로 보일 수 있어요(눌러도 같은 0.13%).
+  //     더 쉽게 · 어렵게는 grabFlat 만 바꾸면 돼요(같은 시계로 0.15 면 3.6판 · 0.18 이면 3.4~4.2판이었어요). 이선좌 횟수를 줄이려면 endSec 을 당기고 grabFlat 을 올려요.
+  hell: Object.freeze({ users: 50000, lateUsers: 8000, drainPerSec: 889, stallChance: 0.15, buyRate: 0.2, pickNoise: 0.1, wantPow: 2, vipShare: 0.6, rushBase: 0.15, rushGain: 1.6, rushFocus: 0.15, resellMin: 0.8, resellSpan: 12, releaseShare: 0, waveShare: 0, grabRisk: 4.5, holdSec: 480, pushBack: 1, shopMin: 12, shopScale: 40, world: { tailU: { vip: 27, general: 40 }, tailL: { vip: 60, general: 90 }, qU: 2.2, qL: 1.3, bulk: { vip: 0.75, general: 1.4 }, linger: [2, 4], lingerShare: [0.11, 0.15], startMs: 3000, minPreMs: 4000, abs: { dateGap: 0.5, tailPow: 0.4, endSec: { vip: [42, 50], general: [50, 60] }, pow: { vip: 1.2, general: 1.3 }, heat: { knee: { vip: [7, 8.3], general: [8, 9.3] }, share: [0.9, 0.96] } } }, cancel: { chance: 1, seats: [1, 2], windowSec: [10, 14], luck: 0, grab: 0.05 }, doom: { win: 0 }, allWin: true, rejoin: { maxSec: 90, minSec: 15, tauSec: 600 }, pressCurve: [[0.05, 0.1192], [0.1, 0.251], [0.15, 0.2599], [0.2, 0.3357], [0.3, 0.5238], [0.5, 0.6098], [1, 0.8043], [2, 0.8979], [5, 0.95], [10, 0.97], [20, 0.985], [50, 0.995], [200, 1]], winGate: { vip: [[0, 10], [5, 10]], general: [[0, 30], [5, 30]] }, grabFlat: 0.13, grabByWant: [[0.3, 55], [0.45, 50], [0.6, 45], [0.75, 40], [1, 35]], grabByLeft: [[0.02, 0.5], [0.05, 1], [0.1, 4], [0.2, 22], [0.35, 36], [0.5, 46], [0.7, 52], [1, 56]] }),
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
@@ -797,14 +820,16 @@ function retime(t0, e) {
   }
 }
 
-/** 오픈 기준 고정 판매 시간표(PARAMS.world.abs — 12-07). 오픈 startMs(10초 — 사용자 "초반 10초는 안 오르게") 뒤부터 팔리기 시작해서
+/** 오픈 기준 고정 판매 시간표(PARAMS.world.abs — 12-07). 오픈 startMs(12-10 밤부터 3초 — 그 전 10초: 사용자 "초반 10초는 안 오르게") 뒤부터 팔리기 시작해서
  *  VIP 는 endSec.vip(32~42초), 일반석은 endSec.general(43~52초 — 12-07 밤 사용자: 실제 기록에 맞춰 "전체 10판 중 2.9판"을 고름. 저녁엔 50~60 · 66~80초) 안에 다 팔려요(판마다 · 날짜 인기마다 조금씩 달라요 — 인기 날짜가 먼저).
  *  팔리는 몫은 (지난 시간 / 전체)^pow — 처음엔 천천히(사람들도 날짜 · 보안문자 · 좌석을 거쳐야 해요), 갈수록 빨리. 좋은 자리부터(sellOrder).
  *  VIP 는 늘 일반석보다 먼저 다 팔려요. 내 입장 시각과 상관없어요. */
 function absSchedule(t0) {
   const W = P.world;
   const A = W.abs;
-  const S = openAt + (W.startMs ?? 10000); // 오픈 기준 — 내가 늦게 서도 판매는 오픈 10초 뒤부터 이미 흘러가고 있어요
+  // 오픈 기준 — 내가 늦게 서도 판매는 오픈 startMs 뒤부터 이미 흘러가고 있어요(12-10 밤부터 3초 — 그 전 10초).
+  //   바로가기(?screen=) 판은 예전 그대로 10초 뒤부터(느린 연습 시간표 — 난이도를 당겨도 화면 시험이 안 흔들리게)
+  const S = openAt + (absEnd ? 10000 : (W.startMs ?? 10000));
   for (const d of DATE_IDS) {
     const b = book[d];
     const rd = createRng(`${seed}:abs:${d}`);
@@ -838,7 +863,9 @@ function absSchedule(t0) {
         const u = (j + rr.next()) / n;
         if (!H) b.first[i] = S + (T[key] - S) * u ** inv;
         else if (u < share) b.first[i] = S + (knee - S) * (u / share) ** inv; // 몰려서 나가는 몫
-        else b.first[i] = knee + (T[key] - knee) * ((u - share) / (1 - share)) ** 1.6; // 남은 몇 자리: 처음엔 빨리, 끝으로 갈수록 천천히
+        // 남은 자리(끝물)가 빠지는 모양 — abs.tailPow: 1보다 크면 처음엔 빨리 · 끝으로 갈수록 천천히(12-08 값 1.6),
+        //   1보다 작으면 처음엔 천천히 · 매진이 가까울수록 빨리(12-10 밤 — 늦게 들어온 사람도 구역마다 1할쯤 보이다가 막판에 훅 없어지게)
+        else b.first[i] = knee + (T[key] - knee) * ((u - share) / (1 - share)) ** (A.tailPow ?? 1.6);
         b.rel[i] = b.back[i] = Infinity;
       }
     }
@@ -950,9 +977,9 @@ function lerpTable(tab, x) {
   return tab[tab.length - 1][1];
 }
 
-/** 같은 이름(group)의 구역 조각들(휠체어석 빼고) — 좌석 화면이 한 지도로 보여 주는 묶음 */
+/** 좌석 화면 하나가 보여 주는 구역 조각들(hall.mapPieces — 12-10 진짜 좌석 자료부터는 구역 한 칸 = 좌석 화면 하나) · 조각 id → 조각들 */
 const GROUP_PIECES = new Map();
-for (const z of ZONES) if (z.grade !== 'wheel') GROUP_PIECES.set(z.group, [...(GROUP_PIECES.get(z.group) || []), z]);
+for (const z of ZONES) if (z.grade !== 'wheel') GROUP_PIECES.set(z.id, mapPieces(z.id));
 
 /** 좌석 한 번 누를 때 잡힐 확률(grabByLeft 표 — 그 구역에 보이는 자리 몫별 · grabByWant 로 좋은 자리일수록 조금 낮게, 없으면 winTable 식). 없으면 null. */
 function winChance(i, dateId = null, t = null) {
@@ -962,7 +989,7 @@ function winChance(i, dateId = null, t = null) {
     // 좌석 지도에 보이는 대로: 그 구역(같은 이름 조각들)에 빈자리가 넉넉하면 잘 잡히고, 몇 칸 안 남았으면 사람들이 그 칸에 몰려 대부분 이선좌예요.
     let left = 0;
     let all = 0;
-    for (const z of GROUP_PIECES.get(zoneById(SEATS[i].zone).group) || []) {
+    for (const z of GROUP_PIECES.get(SEATS[i].zone) || []) {
       left += freeCount(dateId, z.first, z.first + z.count, t);
       all += z.count;
     }

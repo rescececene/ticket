@@ -12,6 +12,9 @@
 //   board.sendNick(이름)             [이름 바꾸기] → Promise<순위 data | null>. 이름은 다음 판에도 써요(localStorage 'tp-nick')
 //   board.refreshBoard()            [다시 시도] → Promise<순위 data | null>
 //   board.fetchBoard()              순위표만 다시 받기 → Promise<순위 data | null>
+//   board.fetchBoard({ era: 'pre' }) 선예매 판(지난 기록) 순위표 받기 → Promise<순위 data(era: 'pre') | null>   = board.fetchPreBoard()
+//                                   12-10 밤 사용자 "이 업데이트 이후 기록은 일반예매 기록으로 올려주고 기존 기록은 선예매 기록으로 남겨줘"
+//                                   era 가 없거나 'gen' · 모르는 값이면 일반예매(지금 판 — 주소에 era 를 안 붙여요). 선예매 판은 보기만 해요.
 //   board.copyResultImage(그림)      [결과 이미지 복사] 누른 그 순간에 바로(앞에 await 없이) 불러요.
 //                                   그림 = 캔버스 · Blob · Promise<Blob> · 그것을 돌려주는 함수
 //                                   → Promise<'copied' | 'downloaded' | 'shared' | 'cancelled' | 'failed'>
@@ -623,12 +626,19 @@ export function finishRun(result) {
   return j.promise;
 }
 
-/** 순위표만 받아 와요(이번 판 등수 없음). → Promise<순위 data | null> */
+/** 판 이름 다듬기 — 'pre' 만 선예매, 나머지(없음 · 'gen' · 모르는 값)는 일반예매예요(서버와 같은 규칙). */
+export const eraOf = (v) => (v === 'pre' ? 'pre' : 'gen');
+
+/** 순위표만 받아 와요(이번 판 등수 없음). → Promise<순위 data | null>
+ *  extra.era 'pre' 면 선예매 판(GET /board?…&era=pre — 답 모양은 같아요)을 받아요 → 순위 data 에 era: 'pre'.
+ *  선예매 판은 보기만 해요: 이번 판 이유(why) · 성공 여부(ok)를 안 섞고, 마지막 순위 data(last — 이름 바꾸기 · 다시 시도가 써요)도 안 바꿔요. */
 export async function fetchBoard(extra = {}) {
   try {
     if (!API) return null;
-    const r = await call(`/board?device=${encodeURIComponent(ensureDevice())}`, null, BOARD_TIMEOUT);
+    const pre = eraOf(extra && extra.era) === 'pre';
+    const r = await call(`/board?device=${encodeURIComponent(ensureDevice())}${pre ? '&era=pre' : ''}`, null, BOARD_TIMEOUT);
     if (!looksLikeBoard(r.data)) return null;
+    if (pre) return { ...fromBoard(r.data, { why: null, ok: null }), era: 'pre' };
     const why = extra && 'why' in extra ? extra.why : null;
     const ok = extra && 'ok' in extra ? extra.ok : job && job.body ? job.body.ok : null;
     const out = fromBoard(r.data, { why, ok });
@@ -637,6 +647,11 @@ export async function fetchBoard(extra = {}) {
   } catch {
     return null;
   }
+}
+
+/** 선예매 판(지난 기록) 순위표 → Promise<순위 data(era: 'pre') | null> */
+export function fetchPreBoard() {
+  return fetchBoard({ era: 'pre' });
 }
 
 /** [다시 시도]: 보낸 결과가 서버에 아예 닿지 않았으면(통신 끊김·시간 초과) 그 판을 한 번만 더 보내요
@@ -729,7 +744,7 @@ function parseSeat(id) {
 function zoneOf(pieceId) {
   const z = typeof hall.zoneById === 'function' ? hall.zoneById(pieceId) : null;
   if (z && z.group && z.grade) return { group: z.group, grade: z.grade };
-  const m = /^([A-Z]\d)([a-z]?)$/.exec(String(pieceId || ''));
+  const m = /^([A-Z]\d?)([a-z]?)$/.exec(String(pieceId || '')); // 'G' · 'H'(숫자 없는 구역 — 12-10 진짜 좌석 자료)도 읽어요
   if (!m) return null;
   return { group: m[1], grade: m[2] === 'w' ? 'wheel' : m[1][0] === 'F' ? 'vip' : 'general' };
 }

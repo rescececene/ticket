@@ -49,7 +49,7 @@ function startBoardRun() {
 /** 12-10 낮: 순위 서버가 사람 확인이 안 된 시작을 막아서, 확인 표를 받는 중이면 시작 전에 잠깐 기다려요(보통 0초 — 처음 화면에서 미리 받아 둬요).
  *  확인 칸(눌러야 하는 확인)이 뜨면 로딩 글로 알려 주고 누를 때까지 기다려요(90초까지). 꺼져 있거나(로컬 · PC) 확인이 안 되는 브라우저면 바로 시작해요. */
 export const HUMAN_WAIT_TEXT = '사람 확인 중이에요…';
-export const HUMAN_USER_TEXT = '기록을 남기려면 아래 확인 칸을 눌러 주세요.';
+export const HUMAN_USER_TEXT = '기록을 남기려면 아래 확인 칸을 눌러주세요.';
 async function humanGate(ctx, go) {
   if (!human.needsWait) {
     go();

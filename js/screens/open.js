@@ -144,8 +144,9 @@ function lineIcon(svg, kind) {
 
 // ── 공식 좌석 배치도(가격 정보 탭) ─────────────────────────────
 // 그림은 hall.drawHall(구역 고르기 화면과 같은 공식 배치도)을 그대로 써요. 여기서는 누를 수 없게 하고, 공식 그림처럼
-// 왼쪽 아래 범례(VIP석 · 일반석 · 휠체어석)를 더하고, 흰 카드 전체(공식 그림 좌표 34~816 × 6~748)가 보이게 넓혀요.
-const MAP_BOX = '34 6 782 742';
+// 왼쪽 아래 범례(VIP석 · 일반석 · 휠체어석)를 더하고, 흰 카드 전체가 보이게 조금 넓혀요.
+// 12-10 밤: 배치도가 진짜 예매 화면 좌표(가로 약 1000 — js/hall.js)로 바뀌어서 보이는 범위 · 범례 자리도 그 좌표예요.
+const MAP_BOX = '10 0 1020 800';
 const LEGEND = Object.freeze([
   ['vip', 'VIP석', '#ad78d7'],
   ['general', '일반석', '#7580cc'],
@@ -175,8 +176,8 @@ function priceMap(svg, hall) {
   }
   const colors = hall.MAP_COLORS || {};
   LEGEND.forEach(([grade, label, color], i) => {
-    const y = 643.5 + i * 34;
-    map.append(svg('circle', { cx: 70.5, cy: y, r: 9.5, fill: colors[grade] || color }), svg('text', { x: 91, y: y + 6.8, class: 'm-legend' }, label));
+    const y = 612 + i * 46; // 왼쪽 아래 빈 자리(2층 A4 아래)
+    map.append(svg('circle', { cx: 58, cy: y, r: 12.5, fill: colors[grade] || color }), svg('text', { x: 84, y: y + 9, class: 'm-legend', style: 'font-size: 26px' }, label));
   });
   return map;
 }

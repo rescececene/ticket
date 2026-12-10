@@ -96,32 +96,60 @@
   line-height: 1.5;
 }
 
-/* ── [오늘 | 전체] — 공연 상세 탭과 같은 밑줄 탭 ── */
+/* ── 탭 — 공연 상세 탭과 같은 밑줄 탭(예전 [오늘 | 전체]와 같은 모양) ──
+   12-10 밤 사용자 "이 업데이트 이후 기록은 일반예매 기록으로 … 기존 기록은 선예매 기록으로 … 기본 활성화는 일반예매"
+   → 순위 칸 맨 위 [일반예매] [선예매](.bd-eras). 켜진 쪽은 aria-pressed="true" — 검정 굵은 글씨 + 검정 밑줄. 누르는 높이 48px. */
 .bd-tabs {
   display: flex;
   margin: 12px calc(-1 * var(--bd-pad)) 0;
   border-bottom: 1px solid #e4e4e7;
 }
 
-.bd-tab {
-  position: relative;
-  flex: 1;
-  min-height: 46px;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
-  color: #69696c;
-  font-size: 16px;
-  font-weight: 500;
-  cursor: pointer;
+/* 카드 맨 위에 붙어요(카드 위 안쪽 여백 18px 만큼 올려요) */
+.bd-eras {
+  margin: -18px calc(-1 * var(--bd-pad)) 16px;
 }
 
-.bd-tab[aria-selected="true"] {
+.rs-card > .bd .bd-eras {
+  margin: 0 0 16px;
+}
+
+.bd-tab {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #69696c;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: inherit;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.bd-tab:active {
+  background: var(--fill, #f4f4f4);
+}
+
+.bd-tab[aria-selected="true"],
+.bd-tab[aria-pressed="true"] {
   color: #0f0f13;
   font-weight: 700;
 }
 
-.bd-tab[aria-selected="true"]::after {
+.bd-tab[aria-selected="true"]::after,
+.bd-tab[aria-pressed="true"]::after {
   content: "";
   position: absolute;
   left: 0;

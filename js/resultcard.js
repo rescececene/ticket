@@ -10,7 +10,7 @@
 //
 // 바깥 파일을 하나도 안 불러요(글꼴도 기기 기본). 그림은 이 기기 안에서만 만들어요.
 
-import { ZONES, SEATS, STAGE, zoneById, parseSeatId, seatById, seatLabel } from './hall.js';
+import { ZONES, SEATS, STAGE, VIEW, zoneById, parseSeatId, seatById, seatLabel } from './hall.js';
 import { SHOW, GRADES } from './show.js';
 import { workOf, runTimes } from './store.js';
 import { shownRank } from './sim.js';
@@ -23,10 +23,11 @@ export const SELECT_LIMIT_MS = 8 * 60 * 1000;
 const BANDS = [
   { ids: ['F1', 'F2'], hi: 1.0, lo: 0.94 },
   { ids: ['F3', 'F4'], hi: 0.92, lo: 0.66 },
-  { ids: ['B1a', 'B1b', 'D1a', 'D1b'], hi: 0.74, lo: 0.64 },
+  { ids: ['B1', 'D1'], hi: 0.74, lo: 0.64 },
+  { ids: ['G', 'H'], hi: 0.7, lo: 0.64 },
   { ids: ['C2a'], hi: 0.62, lo: 0.57 },
-  { ids: ['B2a', 'B2b', 'D2a', 'D2b', 'C1a', 'C3a'], hi: 0.56, lo: 0.46 },
-  { ids: ['A2', 'A3', 'A4', 'E2', 'E3', 'E4', 'C1b', 'C2b', 'C3b'], hi: 0.45, lo: 0.3 },
+  { ids: ['B2', 'D2', 'C1a', 'C3a'], hi: 0.56, lo: 0.46 },
+  { ids: ['A1', 'A2', 'A3', 'A4', 'E1', 'E2', 'E3', 'E4', 'C1b', 'C2b', 'C3b'], hi: 0.48, lo: 0.3 },
   { ids: ['B1w', 'D1w'], hi: 0.2, lo: 0.2 },
 ];
 
@@ -35,7 +36,7 @@ let scoreCache = null;
 function buildScores() {
   const out = new Float32Array(SEATS.length).fill(0.3);
   for (const band of BANDS) {
-    // 같은 이름(B1a·B1b 처럼 조각난 구역)끼리 열 범위를 이어서 재요
+    // 같은 이름(C1a·C1b 처럼 층이 나뉜 구역)끼리 열 범위를 이어서 재요
     const span = {};
     for (const id of band.ids) {
       const z = zoneById(id);
@@ -596,10 +597,10 @@ function stripes(g, x, y, w, h, color) {
 
 /** 미니 배치도(무대 + 구역, 내 구역은 보라, 내 자리는 점). */
 function drawMap(g, x, y, w, sum) {
-  const vx = 70;
-  const vy = 14;
-  const vw = 710;
-  const vh = 662;
+  const vx = VIEW.x;
+  const vy = VIEW.y;
+  const vw = VIEW.w;
+  const vh = VIEW.h;
   const k = w / vw;
   const h = vh * k;
   g.save();
@@ -616,12 +617,15 @@ function drawMap(g, x, y, w, sum) {
   g.fill();
   const mine = sum.seat ? sum.seat.zone : null;
   for (const z of ZONES) {
-    poly(z.poly);
-    g.fillStyle = mine && z.id === mine.id ? C.pp : mine && z.group === mine.group ? '#cdb8fa' : '#e9e9ee';
-    g.fill();
-    g.lineWidth = 3;
-    g.strokeStyle = '#ffffff';
-    g.stroke();
+    // 구역 하나가 조각 여러 개일 수 있어요(B1 은 세모 둘 — 12-10 진짜 좌석 자료)
+    for (const piece of z.polys || [z.poly]) {
+      poly(piece);
+      g.fillStyle = mine && z.id === mine.id ? C.pp : '#e9e9ee'; // 내 구역만 보라(같은 이름의 다른 층 구역은 안 칠해요)
+      g.fill();
+      g.lineWidth = 3;
+      g.strokeStyle = '#ffffff';
+      g.stroke();
+    }
   }
   // 무대 글자 'STAGE'(결과 화면 그림과 같은 흰 굵은 글자) — 그림 글자 34px 이상 규칙대로 실제 크기 34px(배치도 비율 k 로 나눠요)
   g.font = font(Math.ceil(34 / k), 800);
@@ -732,7 +736,7 @@ export function drawCard(sum, { diffLabel = '' } = {}) {
         }
         y += 64;
       }
-      const mapH = draw ? drawMap(g, W - PAD - mapW, topY + 8, mapW, sum) : (662 / 710) * mapW;
+      const mapH = draw ? drawMap(g, W - PAD - mapW, topY + 8, mapW, sum) : (VIEW.h / VIEW.w) * mapW;
       y = Math.max(y, topY + 8 + mapH);
     } else {
       const why = sum.why || reasonInfo(sum.reason).text;
