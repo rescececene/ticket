@@ -512,7 +512,7 @@
 
 /* ── 끝 인사(12-11 · js/closing.js isDone) — 보라 바탕에 화면 폭을 꽉 채우는 큰 글 세 줄 ── */
 .screen-home.is-done {
-  justify-content: center;
+  justify-content: flex-start;
   padding: 0;
   background: var(--purple);
 }
@@ -553,5 +553,204 @@
 
 /* 끝 인사 화면에서는 맨 위 '연습용' 알약을 숨겨요(연습이 없어요) */
 body:has(.screen-home.is-done) #bar-tag {
+  display: none;
+}
+
+/* ── 롤링페이퍼(12-11 · js/say.js) — 크림색 큰 종이에 색색 쪽지가 조금씩 삐뚤게 붙어요 ── */
+@font-face {
+  font-family: 'Rolling Pen';
+  src: url('../fonts/pen.woff2') format('woff2');
+  font-display: swap;
+}
+
+.screen-home .rp {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 26px 16px calc(56px + env(safe-area-inset-bottom));
+  border-radius: 22px 22px 0 0;
+  background-color: #f7f0dc;
+  background-image: radial-gradient(rgba(120, 96, 40, 0.13) 1px, transparent 1.2px);
+  background-size: 18px 18px;
+}
+
+.screen-home .rp[hidden] {
+  display: none;
+}
+
+.screen-home .rp-title {
+  margin: 0 0 18px;
+  font-family: 'Rolling Pen', 'Nanum Pen Script', cursive;
+  font-size: 44px;
+  font-weight: 400;
+  line-height: 1;
+  text-align: center;
+  color: #3b2f57;
+}
+
+.screen-home .rp-note {
+  position: relative;
+  padding: 20px 14px 16px;
+  font-family: 'Rolling Pen', 'Nanum Pen Script', cursive;
+  font-size: 25px;
+  line-height: 1.22;
+  color: #2a2730;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  background: #fff3a6;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.12), 0 6px 10px -4px rgba(60, 40, 0, 0.35);
+  transform: rotate(var(--tilt, 0deg));
+}
+
+/* 쪽지 위 종이테이프 */
+.screen-home .rp-note::before {
+  content: '';
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  width: 62px;
+  height: 20px;
+  margin-left: -31px;
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  transform: rotate(-3deg);
+}
+
+.screen-home .rp-note.t1::before {
+  left: 22%;
+  transform: rotate(4deg);
+}
+
+.screen-home .rp-note.t2::before {
+  left: 74%;
+  transform: rotate(-6deg);
+}
+
+.screen-home .rp-note.c1 { background: #ffd3df; }
+.screen-home .rp-note.c2 { background: #cdeed9; }
+.screen-home .rp-note.c3 { background: #cfe5ff; }
+.screen-home .rp-note.c4 { background: #e3d8ff; }
+.screen-home .rp-note.c5 { background: #ffdcb8; }
+
+.screen-home .rp-note.is-new {
+  animation: rp-stick 0.45s ease-out;
+}
+
+@keyframes rp-stick {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) rotate(calc(var(--tilt, 0deg) - 6deg)) scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-home .rp-note.is-new {
+    animation: none;
+  }
+}
+
+/* 쓰는 쪽지 */
+.screen-home .rp-write {
+  margin: 4px 6px 0;
+  padding: 22px 14px 12px;
+  --tilt: -1.2deg;
+}
+
+.screen-home .rp-input {
+  display: block;
+  width: 100%;
+  min-height: 62px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+}
+
+.screen-home .rp-input::placeholder {
+  color: rgba(70, 60, 20, 0.45);
+}
+
+.screen-home .rp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+
+.screen-home .rp-count {
+  font-family: var(--font, inherit);
+  font-size: 14px;
+  color: rgba(60, 50, 20, 0.6);
+}
+
+.screen-home .rp-send {
+  min-width: 96px;
+  min-height: 46px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--purple);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 26px;
+  line-height: 1;
+}
+
+.screen-home .rp-send:disabled {
+  opacity: 0.5;
+}
+
+.screen-home .rp-msg {
+  min-height: 22px;
+  margin: 14px 4px 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  color: #6a2bcc;
+}
+
+.screen-home .rp-empty {
+  margin: 18px 0 0;
+  font-size: 15px;
+  text-align: center;
+  color: #7a6c4a;
+}
+
+.screen-home .rp-empty[hidden] {
+  display: none;
+}
+
+.screen-home .rp-board {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: start;
+  gap: 22px 12px;
+  margin: 22px 0 0;
+  padding: 0 2px;
+  list-style: none;
+}
+
+.screen-home .rp-board .rp-note:nth-child(even) {
+  margin-top: 10px;
+}
+
+.screen-home .rp-more {
+  align-self: center;
+  min-height: 46px;
+  margin-top: 26px;
+  padding: 0 22px;
+  border: 1.5px solid #3b2f57;
+  border-radius: 999px;
+  background: none;
+  color: #3b2f57;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.screen-home .rp-more[hidden] {
   display: none;
 }

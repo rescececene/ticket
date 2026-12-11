@@ -144,6 +144,127 @@ function mountClosed(el, ctx, period) {
   });
 }
 
+/** 롤링페이퍼(12-11) — 쓰는 쪽지 한 장 + 붙은 쪽지들. 글은 textContent 로만 넣어요(태그로 안 읽혀요).
+ *  시험 계약: 칸 [data-test="say"] · 쓰는 곳 [data-test="say-input"] · [data-test="say-send"] · 알림 [data-test="say-msg"] · 쪽지 [data-test="say-note"] */
+function mountPaper(el, ctx) {
+  const { h } = ctx;
+  const input = h('textarea', { class: 'rp-input', 'data-test': 'say-input', rows: '2', maxlength: '40', placeholder: '여기에 한마디', 'aria-label': '한마디 쓰기', enterkeyhint: 'send' });
+  const count = h('span', { class: 'rp-count' }, '0/40');
+  const send = h('button', { type: 'submit', class: 'rp-send', 'data-test': 'say-send' }, '붙이기');
+  const msg = h('p', { class: 'rp-msg', 'data-test': 'say-msg', role: 'status' }, '');
+  const form = h('form', { class: 'rp-note rp-write', novalidate: '' }, input, h('div', { class: 'rp-row' }, count, send));
+  const board = h('ul', { class: 'rp-board', 'data-test': 'say-board' });
+  const empty = h('p', { class: 'rp-empty' }, '아직 붙은 쪽지가 없어요. 첫 한마디를 남겨 보세요.');
+  const more = h('button', { type: 'button', class: 'rp-more', 'data-test': 'say-more', hidden: '' }, '쪽지 더 보기');
+  const paper = h('section', { class: 'rp', 'data-test': 'say', hidden: '' }, h('h2', { class: 'rp-title' }, '롤링페이퍼'), form, msg, empty, board, more);
+  el.append(paper);
+
+  import('../say.js')
+    .then((say) => {
+      if (!ctx.alive() || !say.SAY_ON) return;
+      paper.hidden = false;
+      const notes = new Map(); // id → li
+      let oldest = 0;
+      let busy = false;
+      const make = (x, fresh) => {
+        const look = say.noteLook(x.id);
+        const li = h('li', { class: `rp-note c${look.color} t${look.tape}${fresh ? ' is-new' : ''}`, 'data-test': 'say-note', 'data-id': String(x.id), style: { '--tilt': `${look.tilt}deg` } });
+        li.textContent = x.t;
+        return li;
+      };
+      const sync = () => {
+        empty.hidden = notes.size > 0;
+      };
+      /** 첫 장(새 글 100개): 없던 글은 위에 붙이고, 그 범위에서 사라진 글(숨긴 글)은 떼요 */
+      const first = async () => {
+        const d = await say.fetchSay(0);
+        if (!d || !ctx.alive()) return;
+        const ids = new Set(d.list.map((x) => x.id));
+        const low = d.list.length ? d.list[d.list.length - 1].id : 0;
+        for (const [id, li] of notes) {
+          if (id >= low && !ids.has(id)) {
+            li.remove();
+            notes.delete(id);
+          }
+        }
+        const add = d.list.filter((x) => !notes.has(x.id)).sort((a, b) => a.id - b.id);
+        for (const x of add) {
+          const li = make(x, notes.size > 0);
+          notes.set(x.id, li);
+          board.prepend(li);
+        }
+        if (!oldest) {
+          oldest = low;
+          more.hidden = !d.more;
+        }
+        sync();
+      };
+      first();
+      const timer = setInterval(() => {
+        if (ctx.alive() && !document.hidden) first();
+      }, 30_000);
+      ctx.signal.addEventListener('abort', () => clearInterval(timer), { once: true });
+
+      ctx.on(more, 'click', async () => {
+        if (busy || !oldest) return;
+        busy = true;
+        const d = await say.fetchSay(oldest);
+        busy = false;
+        if (!d || !ctx.alive()) return;
+        for (const x of d.list) {
+          if (notes.has(x.id)) continue;
+          const li = make(x, false);
+          notes.set(x.id, li);
+          board.append(li);
+        }
+        if (d.list.length) oldest = d.list[d.list.length - 1].id;
+        more.hidden = !d.more;
+      });
+
+      const size = () => {
+        count.textContent = `${[...input.value].length}/${say.SAY_MAX}`;
+      };
+      ctx.on(input, 'input', () => {
+        if (input.value.includes('\n')) input.value = input.value.replace(/\n+/g, ' ');
+        size();
+        msg.textContent = '';
+      });
+      // 엔터 = 붙이기(줄바꿈은 없어요). 한글을 조합하는 중의 엔터는 그대로 둬요
+      ctx.on(input, 'keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault();
+          form.requestSubmit();
+        }
+      });
+      let sending = false;
+      ctx.on(form, 'submit', async (e) => {
+        e.preventDefault();
+        if (sending) return;
+        sending = true;
+        send.disabled = true;
+        msg.textContent = '';
+        const r = await say.sendSay(input.value);
+        if (!ctx.alive()) return;
+        sending = false;
+        send.disabled = false;
+        if (!r.ok) {
+          msg.textContent = r.text;
+          return;
+        }
+        input.value = '';
+        size();
+        msg.textContent = '쪽지를 붙였어요.';
+        if (!notes.has(r.id)) {
+          const li = make(r, true);
+          notes.set(r.id, li);
+          board.prepend(li);
+          sync();
+        }
+      });
+    })
+    .catch(() => {});
+}
+
 export default {
   mount(el, ctx) {
     const { h, svg, show, store } = ctx;
@@ -176,7 +297,7 @@ export default {
       '반응속도 기록판 보기',
     );
 
-    // 끝 인사(js/closing.js isDone) — 큰 글 한 장뿐이에요. 연습 · 기록판 링크는 하나도 없어요.
+    // 끝 인사(js/closing.js isDone) — 큰 글 세 줄 + 그 밑 롤링페이퍼(js/say.js). 연습 · 기록판 링크는 하나도 없어요.
     if (isDone()) {
       el.classList.add('is-done');
       el.append(
@@ -188,6 +309,7 @@ export default {
           h('p', { class: 'dn-line dn-c' }, DONE_LINES[2]),
         ),
       );
+      mountPaper(el, ctx);
       return;
     }
     // 진짜 예매 안내가 켜져 있으면(js/closing.js) 안내 카드 화면으로 — 실전 모드 단추 · 기록 칸 · 기록판 보기 없이

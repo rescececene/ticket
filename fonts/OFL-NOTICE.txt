@@ -1,0 +1,2 @@
+pen.woff2 — Nanum Pen Script. Copyright (c) 2010 NHN Corporation. All rights reserved. Font designed by Sandoll Communications Inc.
+Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org). A subset made with fontTools; the font name is unchanged.

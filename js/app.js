@@ -873,14 +873,14 @@ function watchDock() {
 
 /** 사람 확인(12-10 · js/human.js) 켜기 — 기록을 보내는 곳(공개 주소 · 폰)에서만. 이 기기(localhost)에서는 ?human=mock 일 때만 켜요:
  *  시험 대본이 순위 서버 흉내 주소로 주는 흉내 파일을 받아서 바깥 요청이 없어요. PC 는 판을 시작할 수 없으니 안 켜요. */
-function startHuman() {
+function startHuman(anyDevice = false) {
   if (!API || !RECORD) return;
   let src = HUMAN_SRC;
   if (LOCAL_HOST) {
     if (new URLSearchParams(location.search).get('human') !== 'mock') return;
     src = `${API}/turnstile-stub.js`;
   }
-  if (!isPhoneLike(navigator, { skipGpu: params.test && LOCAL_HOST })) return;
+  if (!anyDevice && !isPhoneLike(navigator, { skipGpu: params.test && LOCAL_HOST })) return;
   human.init({ src, sitekey: HUMAN_KEY });
 }
 
@@ -900,7 +900,11 @@ function boot() {
   });
   setInterval(checkDeadline, 250);
   clearLive(); // 새로고침하면 처음 화면(진행 중이던 판은 이어 가지 않아요 — 12-05)
-  if (isDone()) return void go('home'); // 끝 인사: 사람 확인 · 바로 들어가기(?look · ?screen) 없이 처음 화면만
+  if (isDone()) {
+    // 끝 인사: 바로 들어가기(?look · ?screen) 없이 처음 화면만. 롤링페이퍼(js/say.js)에 글을 붙일 때 쓰는 사람 확인은 PC 도 켜요
+    startHuman(true);
+    return void go('home');
+  }
   startHuman();
   const start = params.look ? (hall.zoneById(params.lookZone) ? 'seat' : 'zone') : (params.screen ?? 'home');
   prepareDirect(start);
