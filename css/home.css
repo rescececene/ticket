@@ -556,248 +556,146 @@ body:has(.screen-home.is-done) #bar-tag {
   display: none;
 }
 
-/* ── 롤링페이퍼(12-11 · js/say.js) — 크림색 큰 종이에 색색 쪽지가 조금씩 삐뚤게 붙어요 ── */
+/* ── 낙서 벽(12-11 밤 · js/say.js) — 식당 벽 낙서처럼: 누런 합판 벽에 검은 매직 글씨가 크기 · 기울기 제각각으로 겹쳐요 ── */
 @font-face {
-  font-family: 'Rolling Pen';
+  font-family: 'Wall Pen';
   src: url('../fonts/pen.woff2') format('woff2');
   font-display: swap;
 }
 
-.screen-home .rp {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  padding: 34px 16px calc(56px + env(safe-area-inset-bottom));
-  border-radius: 22px 22px 0 0;
-  background-color: #f7f0dc;
-  background-image: radial-gradient(rgba(120, 96, 40, 0.13) 1px, transparent 1.2px);
-  background-size: 18px 18px;
+@font-face {
+  font-family: 'Wall Marker';
+  src: url('../fonts/dokdo.woff2') format('woff2');
+  font-display: swap;
 }
 
-.screen-home .rp[hidden] {
+.screen-home .gw {
+  --u: 0.39px;
+  --h: 1900;
+  position: relative;
+  flex: none;
+  height: calc(var(--u) * var(--h));
+  overflow: hidden;
+  background-color: #d4ad55;
+  /* 합판 결: 굵은 얼룩 + 자잘한 알갱이(작은 그림 두 장을 깔아요 · 파일 없음) */
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='a'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .18 0 0 0 0 .04 0 0 0 1.9 -.78'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23a)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012 .05' numOctaves='2' seed='3'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .88 0 0 0 0 .55 0 0 0 .5 -.14'/%3E%3C/filter%3E%3Crect width='420' height='420' filter='url(%23b)'/%3E%3C/svg%3E");
+  box-shadow: inset 0 14px 18px -12px rgba(60, 35, 0, 0.55);
+  cursor: text;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.screen-home .gw[hidden] {
   display: none;
 }
 
-.screen-home .rp-title {
-  margin: 0 0 18px;
-  font-family: 'Rolling Pen', 'Nanum Pen Script', cursive;
-  font-size: 44px;
-  font-weight: 400;
-  line-height: 1;
-  text-align: center;
-  color: #3b2f57;
-}
-
-.screen-home .rp-note {
-  position: relative;
-  padding: 20px 14px 16px;
-  font-family: 'Rolling Pen', 'Nanum Pen Script', cursive;
-  font-size: 25px;
-  line-height: 1.22;
-  color: #2a2730;
+.screen-home .gw-t {
+  position: absolute;
+  left: calc(var(--u) * var(--x));
+  top: calc(var(--u) * var(--y));
+  max-width: calc(var(--u) * (1000 - var(--x)));
+  margin: 0;
+  font-family: 'Wall Pen', 'Nanum Pen Script', cursive;
+  font-size: calc(var(--u) * var(--s));
+  line-height: 1.02;
+  letter-spacing: -0.01em;
   word-break: keep-all;
   overflow-wrap: anywhere;
-  background: #fff3a6;
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.12), 0 6px 10px -4px rgba(60, 40, 0, 0.35);
-  transform: rotate(var(--tilt, 0deg));
+  transform: translateY(-50%) rotate(var(--r, 0deg));
+  transform-origin: 8% 50%;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  opacity: 0.93;
 }
 
-/* 쪽지 위 종이테이프 */
-.screen-home .rp-note::before {
-  content: '';
-  position: absolute;
-  top: -9px;
-  left: 50%;
-  width: 62px;
-  height: 20px;
-  margin-left: -31px;
-  background: rgba(255, 255, 255, 0.55);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-  transform: rotate(-3deg);
+.screen-home .gw-t.f1 {
+  font-family: 'Wall Marker', 'Wall Pen', cursive;
+  letter-spacing: 0;
 }
 
-.screen-home .rp-note.t1::before {
-  left: 22%;
-  transform: rotate(4deg);
+.screen-home .gw-t.is-thick {
+  -webkit-text-stroke: calc(var(--u) * var(--s) * 0.035) currentColor;
 }
 
-.screen-home .rp-note.t2::before {
-  left: 74%;
-  transform: rotate(-6deg);
+.screen-home .gw-t.is-new {
+  animation: gw-ink 0.5s ease-out;
 }
 
-.screen-home .rp-note.c1 { background: #ffd3df; }
-.screen-home .rp-note.c2 { background: #cdeed9; }
-.screen-home .rp-note.c3 { background: #cfe5ff; }
-.screen-home .rp-note.c4 { background: #e3d8ff; }
-.screen-home .rp-note.c5 { background: #ffdcb8; }
-
-.screen-home .rp-note.is-new {
-  animation: rp-stick 0.45s ease-out;
-}
-
-@keyframes rp-stick {
+@keyframes gw-ink {
   from {
     opacity: 0;
-    transform: translateY(-14px) rotate(calc(var(--tilt, 0deg) - 6deg)) scale(1.08);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .screen-home .rp-note.is-new {
+  .screen-home .gw-t.is-new {
     animation: none;
   }
 }
 
-/* 쓰는 자리: 접혀 있을 땐 점선 빈 자리(+) 하나, 누르면 그 줄 전체로 쪽지가 펴져요 */
-.screen-home .rp-slot {
-  align-self: stretch;
-  min-height: 84px;
+/* 쓰는 중인 자리 */
+.screen-home .gw-edit {
+  position: absolute;
+  left: calc(var(--u) * var(--x));
+  top: calc(var(--u) * var(--y));
+  right: 8px;
+  transform: translateY(-22px);
+  z-index: 2;
 }
 
-.screen-home .rp-slot.is-open {
-  grid-column: 1 / -1;
-}
-
-.screen-home .rp-add {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: 84px;
-  padding: 0;
-  border: 2px dashed rgba(90, 70, 30, 0.32);
-  border-radius: 4px;
-  background: none;
-  color: rgba(90, 70, 30, 0.45);
-  font-size: 34px;
-  font-weight: 300;
-  line-height: 1;
-}
-
-.screen-home .rp-add[hidden],
-.screen-home .rp-write[hidden] {
-  display: none;
-}
-
-.screen-home .rp-write {
-  padding: 22px 14px 12px;
-  --tilt: -0.8deg;
-}
-
-.screen-home .rp-btns {
+.screen-home .gw-line {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.screen-home .rp-cancel {
-  min-height: 44px;
-  padding: 0 12px;
+.screen-home .gw-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 2px;
   border: 0;
-  background: none;
-  color: rgba(60, 50, 20, 0.7);
-  font-family: var(--font, system-ui, sans-serif);
-  font-size: 15px;
-}
-
-.screen-home .rp-input {
-  display: block;
-  width: 100%;
-  min-height: 62px;
-  padding: 0;
-  border: 0;
+  border-bottom: 2px solid rgba(20, 18, 16, 0.55);
+  border-radius: 0;
   outline: none;
-  resize: none;
   background: none;
-  font: inherit;
-  color: inherit;
+  color: #141210;
+  font-family: 'Wall Pen', 'Nanum Pen Script', cursive;
+  font-size: 30px;
+  line-height: 1;
+  caret-color: #141210;
 }
 
-.screen-home .rp-input::placeholder {
-  color: rgba(70, 60, 20, 0.45);
-}
-
-.screen-home .rp-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 6px;
-}
-
-.screen-home .rp-count {
-  font-family: var(--font, inherit);
-  font-size: 14px;
-  color: rgba(60, 50, 20, 0.6);
-}
-
-.screen-home .rp-send {
-  min-width: 84px;
-  min-height: 44px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--purple);
-  color: #ffffff;
-  font-family: inherit;
-  font-size: 24px;
+.screen-home .gw-ok {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 2px solid #141210;
+  border-radius: 50%;
+  background: none;
+  color: #141210;
+  font-size: 20px;
   line-height: 1;
 }
 
-.screen-home .rp-send:disabled {
-  opacity: 0.5;
+.screen-home .gw-ok:disabled {
+  opacity: 0.4;
 }
 
-.screen-home .rp-msg:empty {
-  display: none;
-}
-
-.screen-home .rp-msg {
-  margin: 8px 0 0;
-  font-family: var(--font, system-ui, sans-serif);
-  font-size: 15px;
+.screen-home .gw-msg {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(20, 18, 16, 0.82);
+  color: #ffffff;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1.4;
-  color: #6a2bcc;
 }
 
-.screen-home .rp-empty {
-  margin: 18px 0 0;
-  font-size: 15px;
-  text-align: center;
-  color: #7a6c4a;
-}
-
-.screen-home .rp-empty[hidden] {
-  display: none;
-}
-
-.screen-home .rp-board {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: start;
-  gap: 22px 12px;
-  margin: 0;
-  padding: 0 2px;
-  list-style: none;
-}
-
-.screen-home .rp-board > .rp-note:nth-child(even) {
-  margin-top: 10px;
-}
-
-.screen-home .rp-more {
-  align-self: center;
-  min-height: 46px;
-  margin-top: 26px;
-  padding: 0 22px;
-  border: 1.5px solid #3b2f57;
-  border-radius: 999px;
-  background: none;
-  color: #3b2f57;
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.screen-home .rp-more[hidden] {
+.screen-home .gw-msg:empty {
   display: none;
 }

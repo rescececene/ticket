@@ -144,133 +144,140 @@ function mountClosed(el, ctx, period) {
   });
 }
 
-/** 한마디 남기기(12-11) — 쓰는 쪽지 한 장 + 붙은 쪽지들. 글은 textContent 로만 넣어요(태그로 안 읽혀요).
- *  시험 계약: 칸 [data-test="say"] · 쓰는 곳 [data-test="say-input"] · [data-test="say-send"] · 알림 [data-test="say-msg"] · 쪽지 [data-test="say-note"] */
-function mountPaper(el, ctx) {
+/** 낙서 벽(12-11 밤 · 식당 벽 낙서처럼) — 벽 아무 데나 누르면 그 자리에 바로 써요. 안내 글 · 단추 이름 · 쓰는 칸은 없어요.
+ *  자리 단위는 벽 폭의 1/1000(css --u = 한 단위의 px). 벽은 글이 내려갈수록 아래로 길어져요. 글은 textContent 로만 넣어요.
+ *  시험 계약: 벽 [data-test="say"] · 글 [data-test="say-note"] · 쓰는 중인 칸 [data-test="say-input"] · 다 썼음 [data-test="say-send"] · 알림 [data-test="say-msg"] */
+function mountWall(el, ctx) {
   const { h } = ctx;
-  // 12-11 사용자 "너무 대놓고 써달라는거같아" — 쓰는 칸은 접어 둬요: 쪽지들 맨 앞의 빈 자리(+) 하나. 누르면 그 자리에서 쪽지가 펴져요.
-  //   '써 보세요' 같은 권하는 글 · 빈 칸 안내 글은 없어요.
-  const input = h('textarea', { class: 'rp-input', 'data-test': 'say-input', rows: '2', maxlength: '40', 'aria-label': '글 쓰기', enterkeyhint: 'send' });
-  const count = h('span', { class: 'rp-count' }, '0/40');
-  const cancel = h('button', { type: 'button', class: 'rp-cancel', 'data-test': 'say-cancel' }, '닫기');
-  const send = h('button', { type: 'submit', class: 'rp-send', 'data-test': 'say-send' }, '붙이기');
-  const msg = h('p', { class: 'rp-msg', 'data-test': 'say-msg', role: 'status' }, '');
-  const form = h('form', { class: 'rp-note rp-write', novalidate: '', hidden: '' }, input, h('div', { class: 'rp-row' }, count, h('span', { class: 'rp-btns' }, cancel, send)), msg);
-  const open = h('button', { type: 'button', class: 'rp-add', 'data-test': 'say-open', 'aria-label': '글 남기기' }, '+');
-  const slot = h('li', { class: 'rp-slot' }, open, form);
-  const board = h('ul', { class: 'rp-board', 'data-test': 'say-board' }, slot);
-  const more = h('button', { type: 'button', class: 'rp-more', 'data-test': 'say-more', hidden: '' }, '더 보기');
-  const paper = h('section', { class: 'rp', 'data-test': 'say', hidden: '', 'aria-label': '남긴 글' }, board, more); // 제목은 없어요(12-11 사용자 "롤링페이퍼 라곤하진말자")
-  el.append(paper);
+  const wall = h('div', { class: 'gw', 'data-test': 'say', hidden: '' });
+  el.append(wall);
 
   import('../say.js')
     .then((say) => {
       if (!ctx.alive() || !say.SAY_ON) return;
-      paper.hidden = false;
-      const notes = new Map(); // id → li
-      let oldest = 0;
-      let busy = false;
-      const make = (x, fresh) => {
-        const look = say.noteLook(x.id);
-        const li = h('li', { class: `rp-note c${look.color} t${look.tape}${fresh ? ' is-new' : ''}`, 'data-test': 'say-note', 'data-id': String(x.id), style: { '--tilt': `${look.tilt}deg` } });
-        li.textContent = x.t;
-        return li;
+      wall.hidden = false;
+      const notes = new Map(); // id → { el, y }
+      let maxY = 0;
+      const unit = () => {
+        wall.style.setProperty('--u', `${wall.clientWidth / 1000}px`);
       };
-      const sync = () => {};
-      /** 첫 장(새 글 100개): 없던 글은 위에 붙이고, 그 범위에서 사라진 글(숨긴 글)은 떼요 */
-      const first = async () => {
+      const grow = () => {
+        wall.style.setProperty('--h', String(Math.max(1900, maxY + 900)));
+      };
+      unit();
+      grow();
+      if (typeof ResizeObserver === 'function') {
+        const ro = new ResizeObserver(unit);
+        ro.observe(wall);
+        ctx.signal.addEventListener('abort', () => ro.disconnect(), { once: true });
+      } else ctx.on(window, 'resize', unit);
+
+      const put = (x, fresh) => {
+        if (notes.has(x.id)) return;
+        const look = say.scribbleLook(x.id);
+        const p = h('p', {
+          class: `gw-t f${look.font}${look.thick ? ' is-thick' : ''}${fresh ? ' is-new' : ''}`,
+          'data-test': 'say-note',
+          'data-id': String(x.id),
+          style: { '--x': String(Math.min(x.x, 1000 - Math.min(560, look.size * 4))), '--y': String(x.y), '--s': String(look.size), '--r': `${look.tilt}deg`, color: look.ink },
+        });
+        p.textContent = x.t;
+        notes.set(x.id, { el: p, y: x.y });
+        wall.append(p);
+        if (x.y > maxY) {
+          maxY = x.y;
+          grow();
+        }
+      };
+      /** 새 글 쪽부터 받아요. 첫 장은 30초마다 다시 봐서 새 글을 더하고, 그 범위에서 사라진 글(숨긴 글)은 지워요 */
+      const first = async (isBoot) => {
         const d = await say.fetchSay(0);
-        if (!d || !ctx.alive()) return;
+        if (!d || !ctx.alive()) return null;
         const ids = new Set(d.list.map((x) => x.id));
         const low = d.list.length ? d.list[d.list.length - 1].id : 0;
-        for (const [id, li] of notes) {
+        for (const [id, n] of notes) {
           if (id >= low && !ids.has(id)) {
-            li.remove();
+            n.el.remove();
             notes.delete(id);
           }
         }
-        const add = d.list.filter((x) => !notes.has(x.id)).sort((a, b) => a.id - b.id);
-        for (const x of add) {
-          const li = make(x, notes.size > 0);
-          notes.set(x.id, li);
-          slot.after(li);
-        }
-        if (!oldest) {
-          oldest = low;
-          more.hidden = !d.more;
-        }
-        sync();
+        for (const x of d.list) put(x, !isBoot);
+        return d;
       };
-      first();
+      (async () => {
+        let d = await first(true);
+        // 옛 글도 이어서 다 받아요(100개씩 · 20번까지)
+        for (let i = 0; d && d.more && d.list.length && i < 20 && ctx.alive(); i++) {
+          d = await say.fetchSay(d.list[d.list.length - 1].id);
+          if (d) for (const x of d.list) put(x, false);
+        }
+      })();
       const timer = setInterval(() => {
-        if (ctx.alive() && !document.hidden) first();
+        if (ctx.alive() && !document.hidden) first(false);
       }, 30_000);
       ctx.signal.addEventListener('abort', () => clearInterval(timer), { once: true });
 
-      ctx.on(more, 'click', async () => {
-        if (busy || !oldest) return;
-        busy = true;
-        const d = await say.fetchSay(oldest);
-        busy = false;
-        if (!d || !ctx.alive()) return;
-        for (const x of d.list) {
-          if (notes.has(x.id)) continue;
-          const li = make(x, false);
-          notes.set(x.id, li);
-          board.append(li);
-        }
-        if (d.list.length) oldest = d.list[d.list.length - 1].id;
-        more.hidden = !d.more;
-      });
-
-      const size = () => {
-        count.textContent = `${[...input.value].length}/${say.SAY_MAX}`;
-      };
-      ctx.on(input, 'input', () => {
-        if (input.value.includes('\n')) input.value = input.value.replace(/\n+/g, ' ');
-        size();
-        msg.textContent = '';
-      });
-      // 엔터 = 붙이기(줄바꿈은 없어요). 한글을 조합하는 중의 엔터는 그대로 둬요
-      ctx.on(input, 'keydown', (e) => {
-        if (e.key === 'Enter' && !e.isComposing) {
-          e.preventDefault();
-          form.requestSubmit();
-        }
-      });
-      const fold = (shut) => {
-        form.hidden = shut;
-        open.hidden = !shut;
-        slot.classList.toggle('is-open', !shut);
-        if (shut) msg.textContent = '';
-        else input.focus();
-      };
-      ctx.on(open, 'click', () => fold(false));
-      ctx.on(cancel, 'click', () => fold(true));
+      // 쓰기: 벽을 누른 자리에 글 칸이 생겨요. 엔터(보내기) 또는 ✓ 로 끝내요. 빈 채로 다른 데를 누르면 그리로 옮겨 가요
+      let ed = null; // { box, input, ok, msg, x, y }
       let sending = false;
-      ctx.on(form, 'submit', async (e) => {
-        e.preventDefault();
+      const close = () => {
+        if (ed) ed.box.remove();
+        ed = null;
+      };
+      const openAt = (x, y) => {
+        const px = Math.max(20, Math.min(x, 470));
+        const py = Math.max(60, y);
+        if (!ed) {
+          const input = h('input', { class: 'gw-input', 'data-test': 'say-input', type: 'text', maxlength: '40', enterkeyhint: 'send', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': '낙서 쓰기' });
+          const ok = h('button', { type: 'button', class: 'gw-ok', 'data-test': 'say-send', 'aria-label': '다 썼어요' }, '✓');
+          const msg = h('p', { class: 'gw-msg', 'data-test': 'say-msg', role: 'status' }, '');
+          const box = h('div', { class: 'gw-edit' }, h('div', { class: 'gw-line' }, input, ok), msg);
+          ed = { box, input, ok, msg, x: px, y: py };
+          wall.append(box);
+          const done = async () => {
+            if (sending || !ed) return;
+            const cur = ed;
+            if (!cur.input.value.trim()) return close();
+            sending = true;
+            cur.ok.disabled = true;
+            cur.msg.textContent = '';
+            const r = await say.sendSay(cur.input.value, { x: cur.x, y: cur.y });
+            sending = false;
+            if (!ctx.alive() || ed !== cur) return;
+            cur.ok.disabled = false;
+            if (!r.ok) {
+              cur.msg.textContent = r.text;
+              return;
+            }
+            close();
+            put(r, true);
+          };
+          input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.isComposing) {
+              e.preventDefault();
+              done();
+            } else if (e.key === 'Escape') close();
+          });
+          input.addEventListener('input', () => {
+            if (ed) ed.msg.textContent = '';
+          });
+          ok.addEventListener('click', (e) => {
+            e.stopPropagation();
+            done();
+          });
+          box.addEventListener('click', (e) => e.stopPropagation());
+        }
+        ed.x = px;
+        ed.y = py;
+        ed.box.style.setProperty('--x', String(px));
+        ed.box.style.setProperty('--y', String(py));
+        ed.input.focus({ preventScroll: true });
+      };
+      ctx.on(wall, 'click', (e) => {
         if (sending) return;
-        sending = true;
-        send.disabled = true;
-        msg.textContent = '';
-        const r = await say.sendSay(input.value);
-        if (!ctx.alive()) return;
-        sending = false;
-        send.disabled = false;
-        if (!r.ok) {
-          msg.textContent = r.text;
-          return;
-        }
-        input.value = '';
-        size();
-        fold(true);
-        if (!notes.has(r.id)) {
-          const li = make(r, true);
-          notes.set(r.id, li);
-          slot.after(li);
-          sync();
-        }
+        const r = wall.getBoundingClientRect();
+        if (!r.width) return;
+        openAt(((e.clientX - r.left) / r.width) * 1000, ((e.clientY - r.top) / r.width) * 1000);
       });
     })
     .catch(() => {});
@@ -308,7 +315,7 @@ export default {
       '반응속도 기록판 보기',
     );
 
-    // 끝 인사(js/closing.js isDone) — 큰 글 세 줄 + 그 밑 한마디 남기기(js/say.js). 연습 · 기록판 링크는 하나도 없어요.
+    // 끝 인사(js/closing.js isDone) — 큰 글 세 줄 + 그 밑 낙서 벽(js/say.js). 연습 · 기록판 링크는 하나도 없어요.
     if (isDone()) {
       el.classList.add('is-done');
       el.append(
@@ -320,7 +327,7 @@ export default {
           h('p', { class: 'dn-line dn-c' }, DONE_LINES[2]),
         ),
       );
-      mountPaper(el, ctx);
+      mountWall(el, ctx);
       return;
     }
     // 진짜 예매 안내가 켜져 있으면(js/closing.js) 안내 카드 화면으로 — 실전 모드 단추 · 기록 칸 · 기록판 보기 없이
