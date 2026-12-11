@@ -567,7 +567,7 @@ body:has(.screen-home.is-done) #bar-tag {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 26px 16px calc(56px + env(safe-area-inset-bottom));
+  padding: 34px 16px calc(56px + env(safe-area-inset-bottom));
   border-radius: 22px 22px 0 0;
   background-color: #f7f0dc;
   background-image: radial-gradient(rgba(120, 96, 40, 0.13) 1px, transparent 1.2px);

@@ -144,7 +144,7 @@ function mountClosed(el, ctx, period) {
   });
 }
 
-/** 롤링페이퍼(12-11) — 쓰는 쪽지 한 장 + 붙은 쪽지들. 글은 textContent 로만 넣어요(태그로 안 읽혀요).
+/** 한마디 남기기(12-11) — 쓰는 쪽지 한 장 + 붙은 쪽지들. 글은 textContent 로만 넣어요(태그로 안 읽혀요).
  *  시험 계약: 칸 [data-test="say"] · 쓰는 곳 [data-test="say-input"] · [data-test="say-send"] · 알림 [data-test="say-msg"] · 쪽지 [data-test="say-note"] */
 function mountPaper(el, ctx) {
   const { h } = ctx;
@@ -156,7 +156,7 @@ function mountPaper(el, ctx) {
   const board = h('ul', { class: 'rp-board', 'data-test': 'say-board' });
   const empty = h('p', { class: 'rp-empty' }, '아직 붙은 쪽지가 없어요. 첫 한마디를 남겨 보세요.');
   const more = h('button', { type: 'button', class: 'rp-more', 'data-test': 'say-more', hidden: '' }, '쪽지 더 보기');
-  const paper = h('section', { class: 'rp', 'data-test': 'say', hidden: '' }, h('h2', { class: 'rp-title' }, '롤링페이퍼'), form, msg, empty, board, more);
+  const paper = h('section', { class: 'rp', 'data-test': 'say', hidden: '', 'aria-label': '한마디 남기기' }, form, msg, empty, board, more); // 제목은 없어요(12-11 사용자 "롤링페이퍼 라곤하진말자")
   el.append(paper);
 
   import('../say.js')
@@ -297,7 +297,7 @@ export default {
       '반응속도 기록판 보기',
     );
 
-    // 끝 인사(js/closing.js isDone) — 큰 글 세 줄 + 그 밑 롤링페이퍼(js/say.js). 연습 · 기록판 링크는 하나도 없어요.
+    // 끝 인사(js/closing.js isDone) — 큰 글 세 줄 + 그 밑 한마디 남기기(js/say.js). 연습 · 기록판 링크는 하나도 없어요.
     if (isDone()) {
       el.classList.add('is-done');
       el.append(
