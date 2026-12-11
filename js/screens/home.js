@@ -148,15 +148,19 @@ function mountClosed(el, ctx, period) {
  *  시험 계약: 칸 [data-test="say"] · 쓰는 곳 [data-test="say-input"] · [data-test="say-send"] · 알림 [data-test="say-msg"] · 쪽지 [data-test="say-note"] */
 function mountPaper(el, ctx) {
   const { h } = ctx;
-  const input = h('textarea', { class: 'rp-input', 'data-test': 'say-input', rows: '2', maxlength: '40', placeholder: '여기에 한마디', 'aria-label': '한마디 쓰기', enterkeyhint: 'send' });
+  // 12-11 사용자 "너무 대놓고 써달라는거같아" — 쓰는 칸은 접어 둬요: 쪽지들 맨 앞의 빈 자리(+) 하나. 누르면 그 자리에서 쪽지가 펴져요.
+  //   '써 보세요' 같은 권하는 글 · 빈 칸 안내 글은 없어요.
+  const input = h('textarea', { class: 'rp-input', 'data-test': 'say-input', rows: '2', maxlength: '40', 'aria-label': '글 쓰기', enterkeyhint: 'send' });
   const count = h('span', { class: 'rp-count' }, '0/40');
+  const cancel = h('button', { type: 'button', class: 'rp-cancel', 'data-test': 'say-cancel' }, '닫기');
   const send = h('button', { type: 'submit', class: 'rp-send', 'data-test': 'say-send' }, '붙이기');
   const msg = h('p', { class: 'rp-msg', 'data-test': 'say-msg', role: 'status' }, '');
-  const form = h('form', { class: 'rp-note rp-write', novalidate: '' }, input, h('div', { class: 'rp-row' }, count, send));
-  const board = h('ul', { class: 'rp-board', 'data-test': 'say-board' });
-  const empty = h('p', { class: 'rp-empty' }, '아직 붙은 쪽지가 없어요. 첫 한마디를 남겨 보세요.');
-  const more = h('button', { type: 'button', class: 'rp-more', 'data-test': 'say-more', hidden: '' }, '쪽지 더 보기');
-  const paper = h('section', { class: 'rp', 'data-test': 'say', hidden: '', 'aria-label': '한마디 남기기' }, form, msg, empty, board, more); // 제목은 없어요(12-11 사용자 "롤링페이퍼 라곤하진말자")
+  const form = h('form', { class: 'rp-note rp-write', novalidate: '', hidden: '' }, input, h('div', { class: 'rp-row' }, count, h('span', { class: 'rp-btns' }, cancel, send)), msg);
+  const open = h('button', { type: 'button', class: 'rp-add', 'data-test': 'say-open', 'aria-label': '글 남기기' }, '+');
+  const slot = h('li', { class: 'rp-slot' }, open, form);
+  const board = h('ul', { class: 'rp-board', 'data-test': 'say-board' }, slot);
+  const more = h('button', { type: 'button', class: 'rp-more', 'data-test': 'say-more', hidden: '' }, '더 보기');
+  const paper = h('section', { class: 'rp', 'data-test': 'say', hidden: '', 'aria-label': '남긴 글' }, board, more); // 제목은 없어요(12-11 사용자 "롤링페이퍼 라곤하진말자")
   el.append(paper);
 
   import('../say.js')
@@ -172,9 +176,7 @@ function mountPaper(el, ctx) {
         li.textContent = x.t;
         return li;
       };
-      const sync = () => {
-        empty.hidden = notes.size > 0;
-      };
+      const sync = () => {};
       /** 첫 장(새 글 100개): 없던 글은 위에 붙이고, 그 범위에서 사라진 글(숨긴 글)은 떼요 */
       const first = async () => {
         const d = await say.fetchSay(0);
@@ -191,7 +193,7 @@ function mountPaper(el, ctx) {
         for (const x of add) {
           const li = make(x, notes.size > 0);
           notes.set(x.id, li);
-          board.prepend(li);
+          slot.after(li);
         }
         if (!oldest) {
           oldest = low;
@@ -236,6 +238,15 @@ function mountPaper(el, ctx) {
           form.requestSubmit();
         }
       });
+      const fold = (shut) => {
+        form.hidden = shut;
+        open.hidden = !shut;
+        slot.classList.toggle('is-open', !shut);
+        if (shut) msg.textContent = '';
+        else input.focus();
+      };
+      ctx.on(open, 'click', () => fold(false));
+      ctx.on(cancel, 'click', () => fold(true));
       let sending = false;
       ctx.on(form, 'submit', async (e) => {
         e.preventDefault();
@@ -253,11 +264,11 @@ function mountPaper(el, ctx) {
         }
         input.value = '';
         size();
-        msg.textContent = '쪽지를 붙였어요.';
+        fold(true);
         if (!notes.has(r.id)) {
           const li = make(r, true);
           notes.set(r.id, li);
-          board.prepend(li);
+          slot.after(li);
           sync();
         }
       });

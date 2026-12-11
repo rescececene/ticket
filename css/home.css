@@ -649,11 +649,55 @@ body:has(.screen-home.is-done) #bar-tag {
   }
 }
 
-/* 쓰는 쪽지 */
+/* 쓰는 자리: 접혀 있을 땐 점선 빈 자리(+) 하나, 누르면 그 줄 전체로 쪽지가 펴져요 */
+.screen-home .rp-slot {
+  align-self: stretch;
+  min-height: 84px;
+}
+
+.screen-home .rp-slot.is-open {
+  grid-column: 1 / -1;
+}
+
+.screen-home .rp-add {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 84px;
+  padding: 0;
+  border: 2px dashed rgba(90, 70, 30, 0.32);
+  border-radius: 4px;
+  background: none;
+  color: rgba(90, 70, 30, 0.45);
+  font-size: 34px;
+  font-weight: 300;
+  line-height: 1;
+}
+
+.screen-home .rp-add[hidden],
+.screen-home .rp-write[hidden] {
+  display: none;
+}
+
 .screen-home .rp-write {
-  margin: 4px 6px 0;
   padding: 22px 14px 12px;
-  --tilt: -1.2deg;
+  --tilt: -0.8deg;
+}
+
+.screen-home .rp-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.screen-home .rp-cancel {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: rgba(60, 50, 20, 0.7);
+  font-family: var(--font, system-ui, sans-serif);
+  font-size: 15px;
 }
 
 .screen-home .rp-input {
@@ -687,15 +731,15 @@ body:has(.screen-home.is-done) #bar-tag {
 }
 
 .screen-home .rp-send {
-  min-width: 96px;
-  min-height: 46px;
-  padding: 0 20px;
+  min-width: 84px;
+  min-height: 44px;
+  padding: 0 18px;
   border: 0;
   border-radius: 999px;
   background: var(--purple);
   color: #ffffff;
   font-family: inherit;
-  font-size: 26px;
+  font-size: 24px;
   line-height: 1;
 }
 
@@ -703,13 +747,16 @@ body:has(.screen-home.is-done) #bar-tag {
   opacity: 0.5;
 }
 
+.screen-home .rp-msg:empty {
+  display: none;
+}
+
 .screen-home .rp-msg {
-  min-height: 22px;
-  margin: 14px 4px 0;
+  margin: 8px 0 0;
+  font-family: var(--font, system-ui, sans-serif);
   font-size: 15px;
   font-weight: 700;
   line-height: 1.4;
-  text-align: center;
   color: #6a2bcc;
 }
 
@@ -729,12 +776,12 @@ body:has(.screen-home.is-done) #bar-tag {
   grid-template-columns: 1fr 1fr;
   align-items: start;
   gap: 22px 12px;
-  margin: 22px 0 0;
+  margin: 0;
   padding: 0 2px;
   list-style: none;
 }
 
-.screen-home .rp-board .rp-note:nth-child(even) {
+.screen-home .rp-board > .rp-note:nth-child(even) {
   margin-top: 10px;
 }
 
