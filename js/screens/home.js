@@ -357,6 +357,8 @@ export default {
           h('p', { class: 'dn-line dn-a' }, DONE_LINES[0]),
           h('p', { class: 'dn-line dn-b' }, DONE_LINES[1]),
           h('p', { class: 'dn-line dn-c' }, DONE_LINES[2]),
+          // 12-11 밤 사용자 "저는 못가요 아주조그마하게 써줄래" — 큰 글 밑 오른쪽에 작게
+          h('p', { class: 'dn-me' }, '저는 못가요'),
         ),
       );
       mountWall(el, ctx);
