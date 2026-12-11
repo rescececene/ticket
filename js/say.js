@@ -61,18 +61,41 @@ export async function sendSay(text, spot = null) {
   }
 }
 
-/** 글씨 모양(크기 · 기울기 · 펜 · 글씨체)은 번호로 정해요 — 다시 열어도 같은 낙서가 같은 모양이에요.
- *  크기 size 는 벽 폭의 1/1000 단위(390 폭에서 52 → 20px). 거의 다 검은 매직이고 가끔 빨강 · 파랑 · 주황 펜이에요. */
-const SIZES = [50, 54, 58, 62, 66, 72, 78, 86, 96, 110, 128, 150];
-const INKS = ['#141210', '#141210', '#141210', '#141210', '#141210', '#141210', '#1a1714', '#7d1a12', '#1c2c66', '#a84a12'];
-export function scribbleLook(id) {
-  let n = Math.imul(Math.abs(Math.trunc(Number(id) || 0)) + 1, 2654435761) >>> 0;
-  const pick = (m) => {
-    n = (Math.imul(n ^ (n >>> 15), 2246822519) + 0x9e3779b9) >>> 0;
+/** 글씨 모양(크기 · 기울기 · 펜 · 글씨체 · 흐림)은 번호로 정해요 — 다시 열어도 같은 낙서가 같은 모양이에요.
+ *  12-11 밤 사용자 "너무 촌스러운데" → "전체 배경을 보라색으로하면되지" · "뭔가 막 써갈기는 느낌":
+ *  보라 바탕에 거의 흰 매직, 가끔 노랑(큰 글의 '티켓팅'과 같은 색). 흐림(fade)으로 오래된 낙서처럼 겹쳐 보여요.
+ *  size 는 벽 폭의 1/1000 단위(390 폭에서 52 → 20px). */
+const SIZES = [52, 56, 60, 64, 70, 76, 84, 94, 106, 122, 142, 168];
+const INKS = ['#ffffff', '#ffffff', '#ffffff', '#ffffff', '#ffffff', '#f3ecff', '#f3ecff', '#ffe45c', '#ffe45c'];
+function seeded(id, salt = 0) {
+  let n = (Math.imul((Math.abs(Math.trunc(Number(id) || 0)) + 1) ^ Math.imul(salt + 1, 0x85ebca6b), 2654435761) >>> 0) || 1;
+  return (m) => {
+    n ^= n << 13;
+    n >>>= 0;
+    n ^= n >>> 17;
+    n ^= n << 5;
+    n >>>= 0;
     return n % m;
   };
-  const size = SIZES[Math.min(SIZES.length - 1, Math.floor((pick(1000) / 1000) ** 1.7 * SIZES.length))]; // 작은 글씨가 많고 큰 글씨는 드물게
-  const wild = pick(9) === 0;
-  const tilt = wild ? (pick(2) ? -1 : 1) * (22 + pick(16)) : pick(25) - 12;
-  return { size, tilt, ink: INKS[pick(INKS.length)], font: pick(5) < 2 ? 1 : 0, thick: pick(3) === 0 };
+}
+export function scribbleLook(id) {
+  const pick = seeded(id);
+  const size = SIZES[Math.min(SIZES.length - 1, Math.floor((pick(1000) / 1000) ** 1.6 * SIZES.length))]; // 작은 글씨가 많고 큰 글씨는 드물게
+  const wild = pick(8) === 0;
+  const tilt = wild ? (pick(2) ? -1 : 1) * (18 + pick(20)) : pick(21) - 10;
+  return {
+    size,
+    tilt,
+    ink: INKS[pick(INKS.length)],
+    font: pick(10) < 7 ? 1 : 0, // 1 = 매직(독도) · 0 = 펜
+    thick: pick(4) === 0,
+    fade: 0.55 + pick(46) / 100, // 0.55 ~ 1.0
+    slant: -(3 + pick(12)), // 빨리 쓴 글씨처럼 앞으로 기울어요
+  };
+}
+
+/** 글자 하나하나의 흔들림(회전 deg · 위아래 em · 크기 배) — 같은 글은 늘 같은 모양 */
+export function charJitter(id, i) {
+  const pick = seeded(id, i + 7);
+  return { r: pick(17) - 8, y: (pick(17) - 8) / 100, s: 0.86 + pick(29) / 100 };
 }

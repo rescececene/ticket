@@ -144,6 +144,16 @@ function mountClosed(el, ctx, period) {
   });
 }
 
+/** 글자 단위로 나누기(이모지 묶음이 안 깨지게 — Intl.Segmenter 가 없으면 코드 포인트로) */
+function graphemes(t) {
+  try {
+    if (typeof Intl !== 'undefined' && Intl.Segmenter) return Array.from(new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(t), (g) => g.segment);
+  } catch {
+    /* 아래로 */
+  }
+  return Array.from(t);
+}
+
 /** 낙서 벽(12-11 밤 · 식당 벽 낙서처럼) — 벽 아무 데나 누르면 그 자리에 바로 써요. 안내 글 · 단추 이름 · 쓰는 칸은 없어요.
  *  자리 단위는 벽 폭의 1/1000(css --u = 한 단위의 px). 벽은 글이 내려갈수록 아래로 길어져요. 글은 textContent 로만 넣어요.
  *  시험 계약: 벽 [data-test="say"] · 글 [data-test="say-note"] · 쓰는 중인 칸 [data-test="say-input"] · 다 썼음 [data-test="say-send"] · 알림 [data-test="say-msg"] */
@@ -179,9 +189,31 @@ function mountWall(el, ctx) {
           class: `gw-t f${look.font}${look.thick ? ' is-thick' : ''}${fresh ? ' is-new' : ''}`,
           'data-test': 'say-note',
           'data-id': String(x.id),
-          style: { '--x': String(Math.min(x.x, 1000 - Math.min(560, look.size * 4))), '--y': String(x.y), '--s': String(look.size), '--r': `${look.tilt}deg`, color: look.ink },
+          'aria-label': x.t,
+          style: { '--x': String(Math.min(x.x, 1000 - Math.min(560, look.size * 4))), '--y': String(x.y), '--s': String(look.size), '--r': `${look.tilt}deg`, '--k': `${look.slant}deg`, '--o': String(look.fade), color: look.ink },
         });
-        p.textContent = x.t;
+        // 막 써갈긴 글씨: 글자마다 조금씩 돌고 오르내려요. 낱말은 한 덩어리로 줄이 바뀌어요. 글자는 textContent 로만 넣어요
+        let i = 0;
+        for (const part of String(x.t).split(/(\s+)/)) {
+          if (!part) continue;
+          if (/^\s+$/.test(part)) {
+            p.append(document.createTextNode(' '));
+            continue;
+          }
+          const word = document.createElement('span');
+          word.className = 'gw-w';
+          for (const ch of graphemes(part)) {
+            const j = say.charJitter(x.id, i++);
+            const c = document.createElement('span');
+            c.className = 'gw-c';
+            c.style.setProperty('--cr', `${j.r}deg`);
+            c.style.setProperty('--cy', `${j.y}em`);
+            c.style.setProperty('--cs', String(j.s));
+            c.textContent = ch;
+            word.append(c);
+          }
+          p.append(word);
+        }
         notes.set(x.id, { el: p, y: x.y });
         wall.append(p);
         if (x.y > maxY) {

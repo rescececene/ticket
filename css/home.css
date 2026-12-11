@@ -556,7 +556,7 @@ body:has(.screen-home.is-done) #bar-tag {
   display: none;
 }
 
-/* ── 낙서 벽(12-11 밤 · js/say.js) — 식당 벽 낙서처럼: 누런 합판 벽에 검은 매직 글씨가 크기 · 기울기 제각각으로 겹쳐요 ── */
+/* ── 낙서 벽(12-11 밤 · js/say.js) — 보라 바탕 그대로(12-11 사용자 "전체 배경을 보라색으로하면되지") 흰 매직으로 막 써갈긴 글씨 ── */
 @font-face {
   font-family: 'Wall Pen';
   src: url('../fonts/pen.woff2') format('woff2');
@@ -569,6 +569,18 @@ body:has(.screen-home.is-done) #bar-tag {
   font-display: swap;
 }
 
+/* 끝 인사 화면에서는 위 띠 · 화면 밖(넓은 화면)까지 보라 */
+html:has(.screen-home.is-done),
+body:has(.screen-home.is-done),
+body:has(.screen-home.is-done) .bar {
+  background: var(--purple);
+}
+
+body:has(.screen-home.is-done) .bar {
+  border-color: transparent;
+  box-shadow: none;
+}
+
 .screen-home .gw {
   --u: 0.39px;
   --h: 1900;
@@ -576,12 +588,6 @@ body:has(.screen-home.is-done) #bar-tag {
   flex: none;
   height: calc(var(--u) * var(--h));
   overflow: hidden;
-  background-color: #d4ad55;
-  /* 합판 결: 굵은 얼룩 + 자잘한 알갱이(작은 그림 두 장을 깔아요 · 파일 없음) */
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='a'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .18 0 0 0 0 .04 0 0 0 1.9 -.78'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23a)'/%3E%3C/svg%3E"),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012 .05' numOctaves='2' seed='3'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .88 0 0 0 0 .55 0 0 0 .5 -.14'/%3E%3C/filter%3E%3Crect width='420' height='420' filter='url(%23b)'/%3E%3C/svg%3E");
-  box-shadow: inset 0 14px 18px -12px rgba(60, 35, 0, 0.55);
   cursor: text;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -598,29 +604,37 @@ body:has(.screen-home.is-done) #bar-tag {
   max-width: calc(var(--u) * (1000 - var(--x)));
   margin: 0;
   font-family: 'Wall Pen', 'Nanum Pen Script', cursive;
-  font-size: calc(var(--u) * var(--s));
-  line-height: 1.02;
-  letter-spacing: -0.01em;
+  font-size: calc(var(--u) * var(--s) * 1.12);
+  line-height: 1.05;
   word-break: keep-all;
-  overflow-wrap: anywhere;
-  transform: translateY(-50%) rotate(var(--r, 0deg));
+  transform: translateY(-50%) rotate(var(--r, 0deg)) skewX(var(--k, -6deg));
   transform-origin: 8% 50%;
+  opacity: var(--o, 0.9);
   pointer-events: none;
-  mix-blend-mode: multiply;
-  opacity: 0.93;
 }
 
 .screen-home .gw-t.f1 {
   font-family: 'Wall Marker', 'Wall Pen', cursive;
-  letter-spacing: 0;
+  font-size: calc(var(--u) * var(--s));
+}
+
+.screen-home .gw-w {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.screen-home .gw-c {
+  display: inline-block;
+  margin-right: -0.04em;
+  transform: translateY(var(--cy, 0)) rotate(var(--cr, 0deg)) scale(var(--cs, 1));
 }
 
 .screen-home .gw-t.is-thick {
-  -webkit-text-stroke: calc(var(--u) * var(--s) * 0.035) currentColor;
+  -webkit-text-stroke: calc(var(--u) * var(--s) * 0.016) currentColor;
 }
 
 .screen-home .gw-t.is-new {
-  animation: gw-ink 0.5s ease-out;
+  animation: gw-ink 0.45s ease-out;
 }
 
 @keyframes gw-ink {
@@ -657,15 +671,15 @@ body:has(.screen-home.is-done) #bar-tag {
   height: 44px;
   padding: 0 2px;
   border: 0;
-  border-bottom: 2px solid rgba(20, 18, 16, 0.55);
+  border-bottom: 2px solid rgba(255, 255, 255, 0.7);
   border-radius: 0;
   outline: none;
   background: none;
-  color: #141210;
-  font-family: 'Wall Pen', 'Nanum Pen Script', cursive;
+  color: #ffffff;
+  font-family: 'Wall Marker', 'Wall Pen', cursive;
   font-size: 30px;
   line-height: 1;
-  caret-color: #141210;
+  caret-color: #ffe45c;
 }
 
 .screen-home .gw-ok {
@@ -673,10 +687,10 @@ body:has(.screen-home.is-done) #bar-tag {
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 2px solid #141210;
+  border: 2px solid #ffffff;
   border-radius: 50%;
   background: none;
-  color: #141210;
+  color: #ffffff;
   font-size: 20px;
   line-height: 1;
 }
@@ -686,11 +700,12 @@ body:has(.screen-home.is-done) #bar-tag {
 }
 
 .screen-home .gw-msg {
+  display: inline-block;
   margin: 6px 0 0;
   padding: 6px 10px;
   border-radius: 8px;
-  background: rgba(20, 18, 16, 0.82);
-  color: #ffffff;
+  background: #ffffff;
+  color: var(--purple-dark);
   font-size: 14px;
   font-weight: 700;
   line-height: 1.4;
