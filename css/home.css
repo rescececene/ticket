@@ -509,3 +509,49 @@
   color: #8a8a8f;
   font-size: 14px;
 }
+
+/* ── 끝 인사(12-11 · js/closing.js isDone) — 보라 바탕에 화면 폭을 꽉 채우는 큰 글 세 줄 ── */
+.screen-home.is-done {
+  justify-content: center;
+  padding: 0;
+  background: var(--purple);
+}
+
+.screen-home .dn-wrap {
+  --w: min(100vw, var(--phone));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--w) * 0.03);
+  padding: calc(var(--w) * 0.12) 0 calc(var(--w) * 0.16 + env(safe-area-inset-bottom));
+  color: #ffffff;
+  text-align: center;
+}
+
+.screen-home .dn-line {
+  margin: 0;
+  font-weight: 900;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+/* 줄마다 글자 수가 달라서 크기를 따로 잡아요 — 세 줄 모두 폭의 9할쯤을 채워요 */
+.screen-home .dn-a {
+  font-size: calc(var(--w) * 0.122);
+}
+
+.screen-home .dn-b {
+  font-size: calc(var(--w) * 0.3);
+  line-height: 1;
+  color: #ffe45c;
+}
+
+.screen-home .dn-c {
+  font-size: calc(var(--w) * 0.128);
+}
+
+/* 끝 인사 화면에서는 맨 위 '연습용' 알약을 숨겨요(연습이 없어요) */
+body:has(.screen-home.is-done) #bar-tag {
+  display: none;
+}

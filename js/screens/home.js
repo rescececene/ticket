@@ -11,7 +11,7 @@ import { bloom, posterTitle } from './open.js';
 import { bestParts } from '../resultcard.js';
 import { isPhoneLike, PRACTICE_PC_TEXT } from '../device.js';
 import { human } from '../human.js';
-import { isClosed, msUntilClosed, closingCard, isShut, CLOSED_FOOT, SHUT_FOOT } from '../closing.js';
+import { isClosed, msUntilClosed, closingCard, isShut, CLOSED_FOOT, SHUT_FOOT, isDone, DONE_LINES } from '../closing.js';
 
 function dots(ymd) {
   return String(ymd || '').replace(/-/g, '.');
@@ -176,6 +176,20 @@ export default {
       '반응속도 기록판 보기',
     );
 
+    // 끝 인사(js/closing.js isDone) — 큰 글 한 장뿐이에요. 연습 · 기록판 링크는 하나도 없어요.
+    if (isDone()) {
+      el.classList.add('is-done');
+      el.append(
+        h(
+          'div',
+          { class: 'dn-wrap', 'data-test': 'done' },
+          h('p', { class: 'dn-line dn-a' }, DONE_LINES[0]),
+          h('p', { class: 'dn-line dn-b' }, DONE_LINES[1]),
+          h('p', { class: 'dn-line dn-c' }, DONE_LINES[2]),
+        ),
+      );
+      return;
+    }
     // 진짜 예매 안내가 켜져 있으면(js/closing.js) 안내 카드 화면으로 — 실전 모드 단추 · 기록 칸 · 기록판 보기 없이
     if (isClosed()) {
       mountClosed(el, ctx, period);

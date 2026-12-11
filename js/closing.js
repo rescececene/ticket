@@ -95,3 +95,22 @@ export function closingCard(h, now = () => Date.now(), openAt = OPEN_AT) {
   tick();
   return { el, tick };
 }
+
+// ── 끝 인사 화면(12-11 사용자: "예매사이트 이제 모든 갤러여러분 티켓팅 수고하셨습니다로 대문짝만하게 해줘 그리고 연습링크 다없애고") ──
+//   켜져 있으면 처음 화면이 큰 글 한 장뿐이에요 — 실전 모드 · 반응속도 연습 · 기록판 링크가 하나도 없고,
+//   주소로 바로 들어와도(?look=1 · 옛 화면의 [다시 하기]) 이 화면으로 와요(app.js go · begin · boot 가 막아요).
+//   끄려면 DONE_FROM 을 null 로. 로컬 미리보기는 주소에 ?done=1 이 있을 때만 켜져요(다른 시험은 그대로 돌게).
+export const DONE_FROM = Date.parse('2026-12-11T20:00:00+09:00');
+export const DONE_LINES = Object.freeze(['모든 갤러 여러분', '티켓팅', '수고하셨습니다']);
+
+/** 끝 인사 화면이 켜져 있나. */
+export function isDone(now = Date.now(), loc = globalThis.location, from = DONE_FROM) {
+  if (loc && isLocal(loc)) {
+    try {
+      return new URLSearchParams(loc.search || '').get('done') === '1';
+    } catch {
+      return false;
+    }
+  }
+  return from != null && Number.isFinite(from) && now >= from;
+}

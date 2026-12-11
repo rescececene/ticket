@@ -33,7 +33,7 @@ import { sim } from './sim.js';
 import { chaos } from './chaos.js';
 import { store } from './store.js';
 import { checkBuild } from './build.js';
-import { isShut } from './closing.js';
+import { isShut, isDone } from './closing.js';
 import { human, HUMAN_KEY, HUMAN_SRC } from './human.js';
 import { API, RECORD } from './board.js';
 import { isPhoneLike } from './device.js';
@@ -166,7 +166,7 @@ function setupRun({ diff = runDiff(), openAt = null, seed = null, endSec = null 
 function begin() {
   // 20:00 문 닫은 뒤(js/closing.js isShut)엔 실전 모드를 시작하지 않고 처음 화면(안내 카드)으로
   // (12-10 사용자 "실전연습도 링크해놔주자 8시까지는" — 19:30~20:00 안내 화면에서도 실전 연습은 돼요)
-  if (isShut()) return go('home');
+  if (isShut() || isDone()) return go('home');
   setupRun({ diff: runDiff() });
   return go('open');
 }
@@ -485,6 +485,11 @@ async function go(name, data) {
   if (!SCREENS.includes(name) && !SIDE.includes(name)) {
     console.error(`[app] 없는 화면 이름이에요: ${name}`);
     return false;
+  }
+  // 끝 인사(js/closing.js isDone)가 켜져 있으면 어느 화면을 열려 해도 처음 화면(큰 글)이에요 — 연습은 다 닫았어요(12-11)
+  if (name !== 'home' && isDone()) {
+    name = 'home';
+    data = undefined;
   }
   // '좌석 선택 시간이 초과되었습니다.' 창이 떠 있으면(줄 서 있어도) 다른 예매 화면으로 안 넘어가요 — [확인]을 눌러 결과로 가요
   // (12-05 검수: 확인 중에 8분이 끝나도 좌석 · 결제 화면이 창 뒤로 넘어갔어요). 결과(finish) · 처음 화면(나가기)은 그대로예요.
@@ -895,6 +900,7 @@ function boot() {
   });
   setInterval(checkDeadline, 250);
   clearLive(); // 새로고침하면 처음 화면(진행 중이던 판은 이어 가지 않아요 — 12-05)
+  if (isDone()) return void go('home'); // 끝 인사: 사람 확인 · 바로 들어가기(?look · ?screen) 없이 처음 화면만
   startHuman();
   const start = params.look ? (hall.zoneById(params.lookZone) ? 'seat' : 'zone') : (params.screen ?? 'home');
   prepareDirect(start);
