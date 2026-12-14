@@ -143,7 +143,7 @@ export function mountWaitSheet(root, opts = {}) {
   head.append(title, x);
 
   // 예전엔 실제 시각+10초("11월 26일 오후 9시 31분 47초")였어요. 이제 실제 선예매 오픈처럼 고정이에요(12-04)
-  const when = el('p', 'ws-when', `${SHOW_OPEN_LABEL}부터 티켓 예매가 시작됩니다.`);
+  const when = el('p', 'ws-when', SHOW_OPEN_LABEL ? `${SHOW_OPEN_LABEL}부터 티켓 예매가 시작됩니다.` : '곧 티켓 예매가 시작됩니다.'); // 12-14 오픈 일시 발표 전이면 '곧'
   const count = el('b', 'ws-count', leftText(openAt - clk.now()));
   count.dataset.test = 'wait-count';
   const left = el('p', 'ws-left');

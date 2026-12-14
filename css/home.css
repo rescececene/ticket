@@ -714,3 +714,20 @@ body:has(.screen-home.is-done) .bar {
 .screen-home .gw-msg:empty {
   display: none;
 }
+
+/* ── 낙서 벽 화면(12-14 · home.js mountWallView) — 보라 바탕 위 [← 처음으로] 하나 ── */
+.screen-home .wv-top {
+  display: flex;
+  padding: 10px var(--gutter) 0;
+}
+
+.screen-home .wv-back {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: rgba(255, 255, 255, 0.85);
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}

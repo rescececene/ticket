@@ -341,11 +341,11 @@ export function mountBoard(el, data, opts = {}) {
     const a = d.all;
     const okN = a.of ?? 0;
     if (a.me) {
-      const parts = [`선예매 ${n0(Math.max(okN, a.me.rank))}명 중 ${n0(a.me.rank)}등`, `실제 ${dur(a.me.ms)}`];
+      const parts = [`서울 때 ${n0(Math.max(okN, a.me.rank))}명 중 ${n0(a.me.rank)}등`, `실제 ${dur(a.me.ms)}`];
       if (a.me.total != null) parts.push({ text: `전체 ${dur(a.me.total)}`, cls: 'is-sub' });
       return { parts, note: '' };
     }
-    return { parts: [`선예매 때 성공한 사람 ${n0(okN)}명`], note: '' };
+    return { parts: [`서울 때 성공한 사람 ${n0(okN)}명`], note: '' };
   }
 
   /** 조각들을 한 줄 글로: 조각마다 줄이 안 바뀌고(nowrap), 구분 점 '·'는 다음 조각 맨 앞에 붙어요 —
@@ -365,7 +365,7 @@ export function mountBoard(el, data, opts = {}) {
     const tl = d.all.tally;
     if (!tl) return null;
     const pct = tl.tries > 0 ? `${Math.round((tl.okRuns / tl.tries) * 100)}%` : '–';
-    const main = [document.createTextNode(pre ? '선예매 성공률 ' : '전체 예매 성공률 '), h('b', null, pct)];
+    const main = [document.createTextNode(pre ? '서울 예매 성공률 ' : '전체 예매 성공률 '), h('b', null, pct)];
     return joinParts(h('p', { class: 'bd-rate', 'data-test': 'board-rate' }), [{ text: main, cls: 'bd-rate-main' }, `도전 ${n0(tl.tries)}번`, `성공 ${n0(tl.okRuns)}번`], 'bd-rate-part');
   }
 
@@ -473,7 +473,7 @@ export function mountBoard(el, data, opts = {}) {
     if (!useEras) return null;
     const tab = (era, label) =>
       h('button', { type: 'button', class: 'bd-tab', 'data-test': `era-${era}`, 'aria-pressed': String(st.era === era), onclick: () => pickEra(era) }, label);
-    return h('div', { class: 'bd-tabs bd-eras', role: 'group', 'aria-label': '기록 고르기' }, tab('gen', '일반예매'), tab('pre', '선예매'));
+    return h('div', { class: 'bd-tabs bd-eras', role: 'group', 'aria-label': '기록 고르기' }, tab('gen', '대전·광주·부산'), tab('pre', '서울')); // 12-14: 새 판 = 대전 · 광주 · 부산(지금부터) · 지난 판 = 서울 일반예매 기록
   }
 
   function loadingEl() {
@@ -507,9 +507,9 @@ export function mountBoard(el, data, opts = {}) {
     const rate = rateEl(d, pre);
     if (rate) panel.append(rate);
     if (all.length) {
-      panel.append(h('ol', { class: 'bd-list', 'aria-label': pre ? '선예매 전체 순위' : '전체 순위' }, view.map(rowEl)));
+      panel.append(h('ol', { class: 'bd-list', 'aria-label': pre ? '서울 전체 순위' : '전체 순위' }, view.map(rowEl)));
     } else {
-      panel.append(h('p', { class: 'bd-empty', 'data-test': 'board-empty' }, pre ? '선예매 때 성공한 사람이 없어요.' : '아직 성공한 사람이 없어요.'));
+      panel.append(h('p', { class: 'bd-empty', 'data-test': 'board-empty' }, pre ? '서울 때 성공한 사람이 없어요.' : '아직 성공한 사람이 없어요.'));
     }
     if (all.length > shown) {
       panel.append(
@@ -537,7 +537,7 @@ export function mountBoard(el, data, opts = {}) {
     if (st.era === 'pre') {
       // 선예매 탭: 그 판의 '전체' 순위만(이번 판 등수 · 이름 바꾸기 없음)
       if (st.pre.phase === 'ready') return readyEls(st.pre.d, true);
-      if (st.pre.phase === 'error') return [errorEl('선예매 기록을 불러오지 못했어요', true)];
+      if (st.pre.phase === 'error') return [errorEl('서울 기록을 불러오지 못했어요', true)];
       return [loadingEl()];
     }
     if (st.phase === 'loading') return [loadingEl()];

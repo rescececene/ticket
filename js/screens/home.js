@@ -315,8 +315,19 @@ function mountWall(el, ctx) {
     .catch(() => {});
 }
 
+/** 낙서 벽 화면(12-14 — 처음 화면 '낙서 벽' 링크): 보라 바탕 그대로 · 맨 위 [← 처음으로] 하나 · 그 밑 낙서 벽(mountWall). 안내 글 없음.
+ *  시험 계약: [data-test="wall-view"] · 돌아가기 [data-test="wall-back"] */
+function mountWallView(el, ctx) {
+  const { h } = ctx;
+  el.classList.add('is-done');
+  const back = h('button', { type: 'button', class: 'wv-back', 'data-test': 'wall-back' }, '← 처음으로');
+  el.append(h('div', { class: 'wv-top', 'data-test': 'wall-view' }, back));
+  ctx.on(back, 'click', () => ctx.go('home'));
+  mountWall(el, ctx);
+}
+
 export default {
-  mount(el, ctx) {
+  mount(el, ctx, data) {
     const { h, svg, show, store } = ctx;
     const diff = ctx.params.diff || 'hell';
     const best = store.best(diff); // 실제 예매 시간(전체 − 렉)이 가장 짧은 성공 판 — 순위와 같은 기준
@@ -347,6 +358,21 @@ export default {
       '반응속도 기록판 보기',
     );
 
+    // 12-14 사용자 "낙서 벽은 링크로만": 처음 화면 맨 밑 작은 글 링크 → 낙서 벽 화면(data.view 'wall')
+    const wallLink = h(
+      'button',
+      {
+        type: 'button',
+        class: 'hm-react-board hm-wall-link',
+        'data-test': 'wall-link',
+        style: { alignSelf: 'center', minHeight: '44px', marginTop: '0', padding: '0 14px', border: '0', background: 'none', color: '#8a8a8f', fontSize: '14px', textDecoration: 'underline', textUnderlineOffset: '3px' },
+      },
+      '낙서 벽',
+    );
+    if (data && data.view === 'wall') {
+      mountWallView(el, ctx);
+      return;
+    }
     // 끝 인사(js/closing.js isDone) — 큰 글 세 줄 + 그 밑 낙서 벽(js/say.js). 연습 · 기록판 링크는 하나도 없어요.
     if (isDone()) {
       el.classList.add('is-done');
@@ -374,7 +400,7 @@ export default {
         'div',
         { class: 'hm-body' },
         h('h1', { class: 'hm-title' }, show.title),
-        h('dl', { class: 'hm-meta' }, h('dt', '공연기간'), h('dd', period), h('dt', '공연장소'), h('dd', show.venue)),
+        h('dl', { class: 'hm-meta' }, h('dt', '공연기간'), h('dd', show.periodNote || period), h('dt', '공연장소'), h('dd', show.venue)), // 12-14 일정 발표 전이면 periodNote
         h(
           'div',
           { class: 'hm-box' },
@@ -385,6 +411,7 @@ export default {
         start,
         practice,
         reactBoard,
+        wallLink,
         h('p', { class: 'hm-foot' }, ctx.notes.practice),
       ),
     );
@@ -413,6 +440,9 @@ export default {
     });
     ctx.on(reactBoard, 'click', () => {
       if (!started) ctx.go('react', { view: 'board' });
+    });
+    ctx.on(wallLink, 'click', () => {
+      if (!started) ctx.go('home', { view: 'wall' });
     });
     ctx.on(start, 'click', () => {
       if (started) return;

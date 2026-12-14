@@ -100,7 +100,8 @@ export function closingCard(h, now = () => Date.now(), openAt = OPEN_AT) {
 //   켜져 있으면 처음 화면이 큰 글 한 장뿐이에요 — 실전 모드 · 반응속도 연습 · 기록판 링크가 하나도 없고,
 //   주소로 바로 들어와도(?look=1 · 옛 화면의 [다시 하기]) 이 화면으로 와요(app.js go · begin · boot 가 막아요).
 //   끄려면 DONE_FROM 을 null 로. 로컬 미리보기는 주소에 ?done=1 이 있을 때만 켜져요(다른 시험은 그대로 돌게).
-export const DONE_FROM = Date.parse('2026-12-11T20:00:00+09:00');
+// 12-14 사용자 "일정 다시 떴다 · 오픈 준비해"(대전 · 광주 · 부산 확정) — 끝 인사 끔(null). 낙서 벽은 처음 화면 작은 링크로 남겨요(home.js view 'wall').
+export const DONE_FROM = null;
 export const DONE_LINES = Object.freeze(['모든 갤러 여러분', '티켓팅', '수고하셨습니다']);
 
 /** 끝 인사 화면이 켜져 있나. */
