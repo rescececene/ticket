@@ -240,7 +240,7 @@ export const PARAMS = Object.freeze({
 });
 
 /** 날짜를 고르는 사람 비율(첫날·마지막 날이 더 빨리 나가요). 그 날이 다 팔리면 남은 날로 가요. */
-export const DATE_WEIGHT = Object.freeze({ '0319': 0.37, '0320': 0.26, '0321': 0.37 }); // 12-14 임시 날짜 id(show.js dates)
+export const DATE_WEIGHT = Object.freeze({ '0306': 0.52, '0307': 0.48 }); // 12-14 대전 이틀(show.js dates) — 첫날이 조금 더 빨리 나가요
 
 const DATE_IDS = SHOW.dates.map((d) => d.id);
 /** 들어갈 때 날짜마다 남는 자리 몫(세 날짜 평균 1) — 덜 인기 있는 날(DATE_WEIGHT 가 작은 날)이 조금 더 남아요(19·21일 0.93 · 20일 1.15).

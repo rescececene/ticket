@@ -405,7 +405,7 @@ export default {
         'div',
         { class: 'hm-body' },
         h('h1', { class: 'hm-title' }, show.title),
-        h('dl', { class: 'hm-meta' }, h('dt', '공연기간'), h('dd', show.periodNote || period), h('dt', '공연장소'), h('dd', show.venue)), // 12-14 일정 발표 전이면 periodNote
+        h('dl', { class: 'hm-meta' }, h('dt', '공연기간'), h('dd', show.periodNote || period), h('dt', '공연장소'), h('dd', show.venue), ...(show.others ? [h('dt', '다른 지역'), h('dd', show.others)] : [])), // 12-14 periodNote(비면 dates) · 다른 지역(광주 · 부산 미정)
         h(
           'div',
           { class: 'hm-box' },

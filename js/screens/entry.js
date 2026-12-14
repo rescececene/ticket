@@ -104,8 +104,8 @@ function el(tag, cls, text) {
 function logo() {
   const box = el('div', 'en-logo');
   box.setAttribute('role', 'img');
-  box.setAttribute('aria-label', '2027 아이돌 컨텐츠 갤러리 콘서트 [D-Day] 인 대전·광주·부산');
-  box.append(el('span', 'en-logo-top', '2027 아이돌 컨텐츠 갤러리 콘서트'), el('span', 'en-logo-main', 'D-Day'), el('span', 'en-logo-sub', '인 대전·광주·부산'));
+  box.setAttribute('aria-label', '2027 아이돌 컨텐츠 갤러리 콘서트 [D-Day] 인 대전');
+  box.append(el('span', 'en-logo-top', '2027 아이돌 컨텐츠 갤러리 콘서트'), el('span', 'en-logo-main', 'D-Day'), el('span', 'en-logo-sub', '인 대전'));
   for (const c of box.children) c.setAttribute('aria-hidden', 'true');
   return box;
 }
