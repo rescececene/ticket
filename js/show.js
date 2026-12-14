@@ -59,15 +59,44 @@ export function kstText(ms) {
   return t;
 }
 
+// ── 공연 이름의 [D-○○](12-14 사용자 "[D-Day] 3월 6일까지 카운팅" → "[D-day]에서 day를 숫자로") ──
+//   공연 첫날(FIRST_YMD · 한국 날짜)까지 남은 날을 이름 안에 넣어요: '[D-82] 인 대전' · 당일 '[D-DAY]' · 지난 뒤엔 '[D-Day]'.
+//   페이지를 열 때 한 번 정해요(처음 화면으로 돌아오거나 새 판을 받을 때 다시 열리니 날은 그때 맞춰져요).
+const FIRST_YMD = '2027-03-06';
+const DAY_MS = 24 * 3600 * 1000;
+/** 공연 첫날(dates[0] · 한국 날짜)까지 남은 날 글(12-14 사용자 "[D-Day] 3월 6일까지 카운팅"): 'D-82' · 당일 'D-DAY' · 지난 뒤 null.
+ *  날짜만 세요(한국 시간 자정 기준 · 기기 시간대와 상관없어요). 다음에 글이 바뀌는 때(ms)는 nextDDayChange. */
+export function dDayText(now = Date.now(), first = FIRST_YMD) {
+  const [y, mo, d] = String(first.ymd || first).split('-').map(Number);
+  const target = Date.UTC(y, mo - 1, d) - KST_OFFSET_MS; // 그날 한국 0시
+  const p = kstParts(now);
+  const today = Date.UTC(p.y, p.mo - 1, p.d) - KST_OFFSET_MS;
+  const days = Math.round((target - today) / DAY_MS);
+  if (days < 0) return null;
+  return days === 0 ? 'D-DAY' : `D-${days}`;
+}
+
+/** 다음 한국 자정(ms) — D-day 글을 그때 다시 그려요. */
+export function nextDDayChange(now = Date.now()) {
+  const p = kstParts(now);
+  return Date.UTC(p.y, p.mo - 1, p.d + 1) - KST_OFFSET_MS;
+}
+
+/** 이름에 들어가는 글자: 'D-82' · 'D-DAY' · 지난 뒤 'D-Day' */
+export function dName(now = Date.now()) {
+  return dDayText(now) || 'D-Day';
+}
+export const D_NAME = dName();
+
 export const SHOW = Object.freeze({
   // 12-14 사용자 "일정 다시 떴다 · 오픈 준비해": 서울은 매진 · 대전 · 광주 · 부산 확정(일정 · 장소 추후 공지) → 공연 이름을 세 도시로, 날짜는 연습용 임시(3/19~21)
   // 12-14 사용자 "[D-day]를 대전으로 바꿔 주고 나머지 지역은 미정으로" — 대전 2027.03.06(토)~07(일) 대전컨벤션센터(사용자 제공) · 광주 · 부산 미정
-  title: '2027 아이돌 컨텐츠 갤러리 콘서트 [D-Day] 인 대전', // 12-09 사용자 "타이틀에 겨울을 D-Day 로 바꾸자"
+  title: `2027 아이돌 컨텐츠 갤러리 콘서트 [${D_NAME}] 인 대전`, // 12-09 사용자 "타이틀에 겨울을 D-Day 로 바꾸자" · 12-14 숫자로(D_NAME)
   // 공연 이름에서 줄이 바뀌면 안 되는 끝부분(title 끝과 같아야 해요). 화면이 그려지면 app.js 가 이 글을 한 덩이(<span class="nobr">)로
   // 묶어서, 줄은 '콘서트' 뒤에서만 바뀌어요(12-05 검수: '[겨울 :' / '눈송이]' · '인' / '서울'처럼 쪼개졌어요).
   // 줄바꿈 안 되는 빈칸(U+00A0)으로는 안 돼요 — 사파리(웹킷)는 keep-all 에서 괄호·쌍점 옆을 줄바꿈 자리로 써서 '[ / 겨울'처럼 쪼개고
   // 다음 줄 맨 앞에 빈칸이 남아요(12-05 시험으로 확인).
-  titleKeep: '[D-Day] 인 대전',
+  titleKeep: `[${D_NAME}] 인 대전`,
   // 매진 창 아래 작은 한 줄(12-07 사용자: "매진 뜰 때 각 멤버별 말투 특징 가지고 … 콘서트 안 올 거야 같은 문장" ·
   // "멤버 이름은 안 쓰고 말투만" · "부정적인 언어는 쓰면 안 돼 — 무섭노 같은"). 멤버 이름 · 팬덤 이름 · 본명 없이 말투만. 화면마다 하나를 골라요.
   // 12-08 사용자 "매진 때 멤버들 대사 넣을래" → 12-07 에 뽑은 15줄(다섯 멤버의 말투 · 세 줄씩). 화면엔 이름 없이 대사만 보여요.
@@ -139,25 +168,6 @@ export const DEFAULT_DIFF = FIXED.diff;
 
 /** 매수 — 1인 1매라 1장뿐이에요. */
 export const COUNTS = Object.freeze([1]);
-
-/** 공연 첫날(dates[0] · 한국 날짜)까지 남은 날 글(12-14 사용자 "[D-Day] 3월 6일까지 카운팅"): 'D-82' · 당일 'D-DAY' · 지난 뒤 null.
- *  날짜만 세요(한국 시간 자정 기준 · 기기 시간대와 상관없어요). 다음에 글이 바뀌는 때(ms)는 nextDDayChange. */
-export function dDayText(now = Date.now(), first = SHOW.dates[0]) {
-  const [y, mo, d] = String(first.ymd).split('-').map(Number);
-  const target = Date.UTC(y, mo - 1, d) - KST_OFFSET_MS; // 그날 한국 0시
-  const p = kstParts(now);
-  const today = Date.UTC(p.y, p.mo - 1, p.d) - KST_OFFSET_MS;
-  const days = Math.round((target - today) / DAY_MS);
-  if (days < 0) return null;
-  return days === 0 ? 'D-DAY' : `D-${days}`;
-}
-const DAY_MS = 24 * 3600 * 1000;
-
-/** 다음 한국 자정(ms) — D-day 글을 그때 다시 그려요. */
-export function nextDDayChange(now = Date.now()) {
-  const p = kstParts(now);
-  return Date.UTC(p.y, p.mo - 1, p.d + 1) - KST_OFFSET_MS;
-}
 
 /** '0219' → 날짜 정보(없으면 null). */
 export function dateById(id) {
