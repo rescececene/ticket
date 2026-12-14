@@ -473,7 +473,7 @@ export function mountBoard(el, data, opts = {}) {
     if (!useEras) return null;
     const tab = (era, label) =>
       h('button', { type: 'button', class: 'bd-tab', 'data-test': `era-${era}`, 'aria-pressed': String(st.era === era), onclick: () => pickEra(era) }, label);
-    return h('div', { class: 'bd-tabs bd-eras', role: 'group', 'aria-label': '기록 고르기' }, tab('gen', '대전·광주·부산'), tab('pre', '서울')); // 12-14: 새 판 = 대전 · 광주 · 부산(지금부터) · 지난 판 = 서울 일반예매 기록
+    return h('div', { class: 'bd-tabs bd-eras', role: 'group', 'aria-label': '기록 고르기' }, tab('gen', '대전'), tab('pre', '서울')); // 12-14 사용자 "기존 일반예매 · 선예매는 서울로 합쳐서 탭 · 지금은 대전 탭": 대전 = 지금부터(BOARD_SINCE) · 서울 = 선예매 + 일반예매 합침(PRE_SINCE 12-08 00:32 ~)
   }
 
   function loadingEl() {

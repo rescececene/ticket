@@ -642,13 +642,13 @@ export function mountReactBoard(el, data, opts = {}) {
     if (!useEras) return null;
     const tab = (e, label) =>
       h('button', { type: 'button', class: 'bd-tab', 'data-test': `rx-era-${e}`, 'aria-pressed': String(era === e), onclick: () => pickEra(e) }, label);
-    return h('div', { class: 'bd-tabs bd-eras rb-eras', role: 'group', 'aria-label': '기록 고르기' }, tab('gen', '일반예매'), tab('pre', '선예매'));
+    return h('div', { class: 'bd-tabs bd-eras rb-eras', role: 'group', 'aria-label': '기록 고르기' }, tab('gen', '대전'), tab('pre', '서울')); // 12-14: 대전 = REACT_SINCE(12-14 09:45) 뒤 묶음 · 서울 = 그 전 전부(선예매 + 일반예매 합침)
   }
 
   // 맨 위: 제목 + [새로고침](일반예매 탭만 — 선예매 판은 얼어 있어요) → 탭 → 그 탭의 묶음 수 · 사람 수
   function head(d) {
     const isPre = era === 'pre';
-    const count = d ? `${isPre ? '선예매 때' : '지금까지'} ${n0(d.n)}번 · ${n0(d.devices)}명` : `${isPre ? '선예매 때' : '지금까지'} –번 · –명`;
+    const count = d ? `${isPre ? '서울 때' : '지금까지'} ${n0(d.n)}번 · ${n0(d.devices)}명` : `${isPre ? '서울 때' : '지금까지'} –번 · –명`;
     return [
       h('div', { class: 'rb-head' }, h('h1', { class: 'rx-title', 'data-test': 'rboard-head' }, '반응속도 기록판'), refreshBtn()),
       tabsEl(),
@@ -735,7 +735,7 @@ export function mountReactBoard(el, data, opts = {}) {
           h(
             'div',
             { class: 'rb-state', 'data-test': 'rboard-error', role: 'alert' },
-            isPre ? '선예매 기록을 불러오지 못했어요' : '기록판을 불러오지 못했어요',
+            isPre ? '서울 기록을 불러오지 못했어요' : '기록판을 불러오지 못했어요',
             canRetry ? h('button', { type: 'button', class: 'btn sub small', 'data-test': 'rboard-retry', onclick: isPre ? retryPre : refresh }, '다시 시도') : null,
           ),
         ),
@@ -746,7 +746,7 @@ export function mountReactBoard(el, data, opts = {}) {
       // [이름 바꾸기] 줄은 일반예매 탭의 내 줄(목록 안 · 아래 '내 기록') 중 하나에만. 선예매 탭은 보기만 해요.
       const tools = isPre ? null : { done: false };
       if (d.top.length) card.append(table(d.top, adminMe, tools));
-      else card.append(h('div', { class: 'rb-state', 'data-test': 'rboard-empty' }, isPre ? '선예매 때 남긴 기록이 없어요.' : '아직 기록이 없어요. 첫 기록을 남겨 보세요.'));
+      else card.append(h('div', { class: 'rb-state', 'data-test': 'rboard-empty' }, isPre ? '서울 때 남긴 기록이 없어요.' : '아직 기록이 없어요. 첫 기록을 남겨 보세요.'));
       // 내 줄이 목록(최대 50줄)에 없으면 아래에 '내 기록'으로 붙여요
       if (d.me && !d.top.some((r) => r.me)) {
         card.append(h('div', { 'data-test': 'rboard-pin' }, h('p', { class: 'rb-pin-cap' }, '내 기록'), table([d.me], adminMe, tools)));
