@@ -115,3 +115,22 @@ export function isDone(now = Date.now(), loc = globalThis.location, from = DONE_
   }
   return from != null && Number.isFinite(from) && now >= from;
 }
+
+// ── 실전 모드 잠금(12-14 사용자 "아직 실전은 막아줘 콘서트 좌석이나 지역별로 안 떴잖아") ──
+//   대전 · 광주 · 부산 공연장 · 좌석 배치도가 발표 전이라 실전 모드만 막아요(반응속도 연습 · 기록판 · 낙서 벽은 그대로).
+//   처음 화면의 [실전 모드 시작]은 눌리지 않는 회색 단추 + 한 줄 안내, app.js begin 도 막아요(?look=1 · 옛 화면의 [다시 하기]).
+//   풀려면 REAL_LOCKED 를 false 로. 로컬 미리보기는 주소에 ?locked=1 이 있을 때만 잠겨요(시험은 그대로 돌게).
+export const REAL_LOCKED = true;
+export const REAL_LOCKED_TEXT = '공연장 · 좌석이 나오면 열려요';
+
+/** 실전 모드가 잠겨 있나. */
+export function isRealLocked(loc = globalThis.location, locked = REAL_LOCKED) {
+  if (loc && isLocal(loc)) {
+    try {
+      return new URLSearchParams(loc.search || '').get('locked') === '1';
+    } catch {
+      return false;
+    }
+  }
+  return !!locked;
+}

@@ -33,7 +33,7 @@ import { sim } from './sim.js';
 import { chaos } from './chaos.js';
 import { store } from './store.js';
 import { checkBuild } from './build.js';
-import { isShut, isDone } from './closing.js';
+import { isShut, isDone, isRealLocked } from './closing.js';
 import { human, HUMAN_KEY, HUMAN_SRC } from './human.js';
 import { API, RECORD } from './board.js';
 import { isPhoneLike } from './device.js';
@@ -166,7 +166,7 @@ function setupRun({ diff = runDiff(), openAt = null, seed = null, endSec = null 
 function begin() {
   // 20:00 문 닫은 뒤(js/closing.js isShut)엔 실전 모드를 시작하지 않고 처음 화면(안내 카드)으로
   // (12-10 사용자 "실전연습도 링크해놔주자 8시까지는" — 19:30~20:00 안내 화면에서도 실전 연습은 돼요)
-  if (isShut() || isDone()) return go('home');
+  if (isShut() || isDone() || isRealLocked()) return go('home'); // 12-14 공연장 · 좌석 발표 전엔 실전 모드 잠금
   setupRun({ diff: runDiff() });
   return go('open');
 }
@@ -906,7 +906,8 @@ function boot() {
     return void go('home');
   }
   startHuman();
-  const start = params.look ? (hall.zoneById(params.lookZone) ? 'seat' : 'zone') : (params.screen ?? 'home');
+  // 12-14 실전 모드 잠금(공연장 · 좌석 발표 전): 둘러보기(?look) · 바로가기(?screen)로도 예매 화면에 못 들어가요
+  const start = isRealLocked() ? 'home' : params.look ? (hall.zoneById(params.lookZone) ? 'seat' : 'zone') : (params.screen ?? 'home');
   prepareDirect(start);
   go(start);
 }

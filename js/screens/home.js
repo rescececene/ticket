@@ -11,7 +11,7 @@ import { bloom, posterTitle } from './open.js';
 import { bestParts } from '../resultcard.js';
 import { isPhoneLike, PRACTICE_PC_TEXT } from '../device.js';
 import { human } from '../human.js';
-import { isClosed, msUntilClosed, closingCard, isShut, CLOSED_FOOT, SHUT_FOOT, isDone, DONE_LINES } from '../closing.js';
+import { isClosed, msUntilClosed, closingCard, isShut, CLOSED_FOOT, SHUT_FOOT, isDone, DONE_LINES, isRealLocked, REAL_LOCKED_TEXT } from '../closing.js';
 
 function dots(ymd) {
   return String(ymd || '').replace(/-/g, '.');
@@ -343,7 +343,12 @@ export default {
       : h('b', { class: 'hm-none', 'data-test': 'best' }, '아직 없어요');
     const bestSeat = best && Array.isArray(best.seatLabels) && best.seatLabels[0] ? h('p', { class: 'hm-best-seat' }, best.seatLabels[0]) : null;
     // 12-04 사용자: "버튼이름 연습시작 을 실전 모드 시작 이라고 바꾸자"
-    const start = h('button', { type: 'button', class: 'btn purple hm-start', 'data-test': 'start' }, '실전 모드 시작');
+    // 12-14 사용자 "아직 실전은 막아줘": 공연장 · 좌석 발표 전엔 회색 단추(눌리지 않음) + 한 줄
+    const locked = isRealLocked();
+    const start = locked
+      ? h('button', { type: 'button', class: 'btn purple hm-start is-locked', 'data-test': 'start-locked', disabled: '', 'aria-disabled': 'true' }, '실전 모드 시작')
+      : h('button', { type: 'button', class: 'btn purple hm-start', 'data-test': 'start' }, '실전 모드 시작');
+    const lockedNote = locked ? h('p', { class: 'hm-locked', 'data-test': 'start-locked-note' }, REAL_LOCKED_TEXT) : null;
     // 12-09 사용자: [실전 모드 시작] 밑 '반응속도 연습'(같은 폭 · 보조 모양) + 그 밑 작은 '반응속도 기록판 보기'(js/screens/react.js)
     // PC 는 연습을 못 열어요(아래 click — 기록판 · 결과 화면 단추와 화면 입구는 react.js 가 막아요). 모양은 공통 단추(btn sub) + 여기 몇 줄이라 css 파일을 안 고쳐요.
     const practice = h('button', { type: 'button', class: 'btn sub hm-start hm-react', 'data-test': 'react-start', style: { marginTop: '10px' } }, '반응속도 연습');
@@ -409,6 +414,7 @@ export default {
           bestSeat,
         ),
         start,
+        lockedNote,
         practice,
         reactBoard,
         wallLink,
@@ -445,7 +451,7 @@ export default {
       if (!started) ctx.go('home', { view: 'wall' });
     });
     ctx.on(start, 'click', () => {
-      if (started) return;
+      if (started || locked) return;
       // PC 예매 불가(12-04 사용자: "pc일때는 예매불가라고 팝업" · "실제로도 예매 시작 작업안되고") — 실제 예매는 모바일 앱에서만 돼요.
       // 카운트다운·순위 서버 시작 기록 없이 창만 띄워요. 처음 화면은 PC 도 볼 수 있어요(순위표는 결과 화면에만 있어서 PC 는 못 봐요).
       // 로컬 시험(?test=1 + localhost)만 그래픽 칩 확인을 건너뛰어요(시험 브라우저는 PC 칩이라서). 공개 주소에서는 늘 봐요.

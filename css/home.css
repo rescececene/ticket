@@ -731,3 +731,17 @@ body:has(.screen-home.is-done) .bar {
   font-size: 16px;
   cursor: pointer;
 }
+
+/* ── 실전 모드 잠금(12-14 · js/closing.js isRealLocked) — 회색 단추 + 밑 한 줄 ── */
+.screen-home .hm-start.is-locked {
+  background: #c9c9ce;
+  color: #ffffff;
+  cursor: default;
+}
+
+.screen-home .hm-locked {
+  margin: 8px 0 2px;
+  text-align: center;
+  color: #8a8a8f;
+  font-size: 14px;
+}
