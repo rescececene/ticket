@@ -43,6 +43,24 @@
   letter-spacing: -0.01em;
 }
 
+/* 포스터 밑 공연 첫날까지 D-day(12-14 · home.js) — 노란 알약 */
+.screen-home .poster-dday {
+  margin: 10px 0 0;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(255, 228, 92, 0.92);
+  color: #3a2684;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 20px;
+  letter-spacing: 0.04em;
+  text-shadow: none;
+}
+
+.screen-home .poster-dday[hidden] {
+  display: none;
+}
+
 /* ── 처음 화면 ─────────────────────────────────────────── */
 .screen-home {
   gap: 0;

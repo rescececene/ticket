@@ -8,6 +8,7 @@
 //   startRun 은 기다리지 않아요 — 연습 시작을 막지 않아요.
 
 import { bloom, posterTitle } from './open.js';
+import { dDayText, nextDDayChange } from '../show.js';
 import { bestParts } from '../resultcard.js';
 import { isPhoneLike, PRACTICE_PC_TEXT } from '../device.js';
 import { human } from '../human.js';
@@ -399,8 +400,23 @@ export default {
       return;
     }
 
+    // 12-14 사용자 "[D-Day] 3월 6일까지 카운팅": 포스터 글 밑에 공연 첫날까지 'D-82'(당일 D-DAY · 지나면 없음) — 한국 자정에 저절로 바뀌어요
+    const poster = posterTitle(h, show);
+    const dday = h('p', { class: 'poster-dday', 'data-test': 'dday' }, '');
+    poster.append(dday);
+    const drawDDay = () => {
+      const t = dDayText();
+      dday.textContent = t || '';
+      dday.hidden = !t;
+      if (!t) return;
+      const tid = setTimeout(() => {
+        if (ctx.alive()) drawDDay();
+      }, Math.max(1000, nextDDayChange() - Date.now() + 500));
+      ctx.signal.addEventListener('abort', () => clearTimeout(tid), { once: true });
+    };
+    drawDDay();
     el.append(
-      h('div', { class: 'hm-hero' }, bloom(svg, { shade: 'bottom' }), posterTitle(h, show)),
+      h('div', { class: 'hm-hero' }, bloom(svg, { shade: 'bottom' }), poster),
       h(
         'div',
         { class: 'hm-body' },

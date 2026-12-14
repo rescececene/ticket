@@ -140,6 +140,25 @@ export const DEFAULT_DIFF = FIXED.diff;
 /** 매수 — 1인 1매라 1장뿐이에요. */
 export const COUNTS = Object.freeze([1]);
 
+/** 공연 첫날(dates[0] · 한국 날짜)까지 남은 날 글(12-14 사용자 "[D-Day] 3월 6일까지 카운팅"): 'D-82' · 당일 'D-DAY' · 지난 뒤 null.
+ *  날짜만 세요(한국 시간 자정 기준 · 기기 시간대와 상관없어요). 다음에 글이 바뀌는 때(ms)는 nextDDayChange. */
+export function dDayText(now = Date.now(), first = SHOW.dates[0]) {
+  const [y, mo, d] = String(first.ymd).split('-').map(Number);
+  const target = Date.UTC(y, mo - 1, d) - KST_OFFSET_MS; // 그날 한국 0시
+  const p = kstParts(now);
+  const today = Date.UTC(p.y, p.mo - 1, p.d) - KST_OFFSET_MS;
+  const days = Math.round((target - today) / DAY_MS);
+  if (days < 0) return null;
+  return days === 0 ? 'D-DAY' : `D-${days}`;
+}
+const DAY_MS = 24 * 3600 * 1000;
+
+/** 다음 한국 자정(ms) — D-day 글을 그때 다시 그려요. */
+export function nextDDayChange(now = Date.now()) {
+  const p = kstParts(now);
+  return Date.UTC(p.y, p.mo - 1, p.d + 1) - KST_OFFSET_MS;
+}
+
 /** '0219' → 날짜 정보(없으면 null). */
 export function dateById(id) {
   return SHOW.dates.find((d) => d.id === id) || null;
